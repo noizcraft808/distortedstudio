@@ -19,8 +19,11 @@ jobs:
         run: |
           pyinstaller --noconfirm --onedir --windowed --name DistortedStudio `
             --paths "." `
+            --paths "mobile_pydroid" `
+            --hidden-import pydroid_app `
             --add-data "templates;templates" `
             --add-data "dsp;dsp" `
+            --add-data "mobile_pydroid;mobile_pydroid" `
             --collect-all imageio_ffmpeg `
             desktop_exe/desktop_app.py
       - name: Install Inno Setup
@@ -47,8 +50,11 @@ jobs:
         run: |
           pyinstaller --noconfirm --onefile --windowed --name DistortedStudio \
             --paths "." \
+            --paths "mobile_pydroid" \
+            --hidden-import pydroid_app \
             --add-data "templates:templates" \
             --add-data "dsp:dsp" \
+            --add-data "mobile_pydroid:mobile_pydroid" \
             --collect-all imageio_ffmpeg \
             desktop_exe/desktop_app.py
       - name: Upload macOS Artifact
