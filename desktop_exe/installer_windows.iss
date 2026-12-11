@@ -1,4 +1,4 @@
-# Distorted Studio - Inno Setup Kurulum Sihirbazi Betigi
+; Distorted Studio - Inno Setup Kurulum Sihirbazi Betigi
 [Setup]
 AppName=Distorted Studio
 AppVersion=1.0.0
