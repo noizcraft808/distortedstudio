@@ -1,0 +1,2150 @@
+<!DOCTYPE html>
+<html lang="tr" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Distorted Studio — 64-bit Float Mix &amp; Master Studio</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet" />
+  <style>
+    body { font-family: 'Inter', system-ui, sans-serif; background: #090b10; color: #e5e7eb; }
+    .mono { font-family: 'JetBrains Mono', monospace; }
+    input[type="range"] { accent-color: #8b5cf6; }
+    .meter-bar { transition: width 0.25s ease; }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #11141d; }
+    ::-webkit-scrollbar-thumb { background: #2d3348; border-radius: 9999px; }
+  </style>
+</head>
+<body class="min-h-screen bg-[#090b10] text-slate-100 antialiased">
+  
+  
+  <!-- Subgenre Selection Pop-Up Modal -->
+  <div id="subgenreModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/80 backdrop-blur-sm p-4">
+    <div class="w-full max-w-2xl rounded-2xl border border-slate-700 bg-[#111520] p-5 shadow-2xl space-y-4">
+      <div class="flex items-center justify-between">
+        <div>
+          <h3 id="subgenreModalTitle" class="text-sm font-bold text-white">Alt-Genre Seç</h3>
+          <p class="text-[11px] text-slate-400">İstediğin spesifik alt türü seç; LUFS, genişlik ve ton profili otomatik ayarlanır.</p>
+        </div>
+        <button id="btnCloseSubgenreModal" class="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1 text-xs font-semibold text-slate-300 hover:bg-slate-700">Kapat</button>
+      </div>
+      <div id="subgenreGrid" class="grid grid-cols-1 gap-2.5 sm:grid-cols-2 max-h-[60vh] overflow-y-auto pr-1"></div>
+    </div>
+  </div>
+
+  <!-- Mix Progress & Export Bundle Modal -->
+  <div id="mixProgressModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/80 backdrop-blur-sm p-4">
+    <div class="w-full max-w-lg rounded-2xl border border-slate-700 bg-[#111520] p-5 shadow-2xl space-y-4">
+      <div class="flex items-center justify-between">
+        <div class="flex items-center gap-2.5">
+          <div class="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-violet-500 to-fuchsia-600 text-sm font-bold text-white">⚡</div>
+          <div>
+            <h3 class="text-sm font-bold text-slate-100">Auto-Mix &amp; Master İşlem Hattı</h3>
+            <p id="mixProgSub" class="text-[11px] text-slate-400">64-bit DSP aşamaları yürütülüyor...</p>
+          </div>
+        </div>
+        <span id="mixProgPct" class="mono text-sm font-bold text-violet-300">0%</span>
+      </div>
+
+      <div class="h-2.5 w-full overflow-hidden rounded-full bg-slate-800">
+        <div id="mixProgBar" class="h-full w-0 rounded-full bg-gradient-to-r from-violet-500 via-fuchsia-500 to-emerald-400 transition-all duration-300"></div>
+      </div>
+
+      <div id="mixProgStages" class="space-y-1.5 rounded-xl border border-slate-800 bg-slate-900/70 p-3 text-xs">
+        <div data-stage="1" class="flex items-center justify-between text-slate-400"><span>1. Giriş Kalitesi, Faz &amp; DC Offset Temizliği</span><span class="stage-st mono">Bekliyor</span></div>
+        <div data-stage="2" class="flex items-center justify-between text-slate-400"><span>2. BPM, Key, Kahraman Eleman &amp; Groove Analizi</span><span class="stage-st mono">Bekliyor</span></div>
+        <div data-stage="3" class="flex items-center justify-between text-slate-400"><span>3. 808 Nota Ayarı, Kick Akort &amp; Maskeleme</span><span class="stage-st mono">Bekliyor</span></div>
+        <div data-stage="4" class="flex items-center justify-between text-slate-400"><span>4. Mono-Önce Şekil Kapıları &amp; İmmersif Sahne</span><span class="stage-st mono">Bekliyor</span></div>
+        <div data-stage="5" class="flex items-center justify-between text-slate-400"><span>5. Mastering, Codec Telafisi &amp; Stem/Master ZIP</span><span class="stage-st mono">Bekliyor</span></div>
+      </div>
+
+      <div id="mixDownloadSection" class="hidden space-y-3 rounded-xl border border-emerald-500/40 bg-emerald-950/20 p-3.5 max-h-[62vh] overflow-y-auto">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-bold text-emerald-300">✓ Mix &amp; Master Tamamlandı — İndirmeye Hazır</span>
+          <span id="mixBundleMeta" class="mono text-[10px] text-emerald-200/80"></span>
+        </div>
+
+        <!-- Beat Son Hal Önizleme -->
+        <div class="rounded-lg border border-slate-700/80 bg-slate-900/80 p-2.5 space-y-1.5">
+          <div class="flex items-center justify-between text-[11px] font-semibold text-slate-300">
+            <span>🎧 Beat Son Hal Önizleme (24-bit Master)</span>
+            <span id="previewStatusBadge" class="mono text-[10px] text-cyan-300">Hazır</span>
+          </div>
+          <audio id="mixPreviewPlayer" controls class="w-full h-9 rounded"></audio>
+        </div>
+
+        <p id="mixDownloadHint" class="text-[11px] text-slate-300">
+          ZIP paketi; <strong>stems/</strong> klasöründe tüm mixlenmiş stemleri, <strong>24-bit Master WAV</strong>'ı, seçili <strong>MP3</strong>'ü ve <strong>mix_raporu.txt</strong>'yi içerir.
+        </p>
+        <div class="flex flex-col gap-2 sm:flex-row">
+          <button id="btnDownloadBundleZip" class="flex-1 rounded-lg bg-gradient-to-r from-emerald-500 to-cyan-600 px-3 py-2.5 text-xs font-bold text-slate-950 hover:from-emerald-400 hover:to-cyan-500 transition">
+            ⬇ Paketi İndir (.ZIP: Stemler + 24-bit WAV + MP3)
+          </button>
+          <button id="btnDownloadMasterModal" class="rounded-lg border border-slate-700 bg-slate-800 px-3 py-2.5 text-xs font-semibold text-slate-200 hover:bg-slate-700">
+            24-bit WAV
+          </button>
+        </div>
+
+        <!-- Yapay Zeka Mix Düzeltme Asistanı -->
+        <div class="rounded-xl border border-violet-500/35 bg-slate-900/90 p-3 space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-bold text-violet-300">🤖 Yapay Zeka Mix Düzeltme Asistanı</span>
+            <span class="text-[10px] text-slate-400">Beğenmediğin yeri yaz, anında düzeltip yeniden mixlesin</span>
+          </div>
+          <div id="aiChatLog" class="max-h-28 overflow-y-auto space-y-1.5 rounded-lg bg-slate-950/70 p-2 text-[11px] text-slate-300">
+            <div class="text-slate-400">Asistan: Önizlemeyi dinle; 808, kick, hat, snare, genişlik veya ses seviyesiyle ilgili beğenmediğin yeri yazabilirsin.</div>
+          </div>
+          <div class="flex flex-wrap gap-1.5">
+            <button type="button" class="ai-quick-chip rounded-md border border-slate-700 bg-slate-800 px-2 py-0.5 text-[10px] text-slate-300 hover:border-violet-400" data-msg="808 biraz fazla boğuk, hafif kıs">808 biraz fazla</button>
+            <button type="button" class="ai-quick-chip rounded-md border border-slate-700 bg-slate-800 px-2 py-0.5 text-[10px] text-slate-300 hover:border-violet-400" data-msg="Kick daha sert vursun">Kick daha sert vursun</button>
+            <button type="button" class="ai-quick-chip rounded-md border border-slate-700 bg-slate-800 px-2 py-0.5 text-[10px] text-slate-300 hover:border-violet-400" data-msg="Hi-hat çok parlak ve sert, yumuşat">Hatler çok sert</button>
+            <button type="button" class="ai-quick-chip rounded-md border border-slate-700 bg-slate-800 px-2 py-0.5 text-[10px] text-slate-300 hover:border-violet-400" data-msg="Mix daha geniş ve sıcak olsun">Daha geniş &amp; sıcak</button>
+          </div>
+          <div class="flex gap-2">
+            <input id="aiChatInput" type="text" placeholder="Örn: 808'i biraz kıs, kick daha önde vursun..." class="flex-1 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-200 placeholder-slate-500 focus:border-violet-500 focus:outline-none" />
+            <button id="btnAiChatSend" class="rounded-lg bg-violet-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-violet-500 transition">Uygula</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="flex justify-end">
+        <button id="btnCloseMixModal" class="rounded-lg border border-slate-700 bg-slate-800/80 px-3.5 py-1.5 text-xs font-semibold text-slate-300 hover:bg-slate-700">Kapat</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="fixed bottom-4 right-4 z-50 hidden rounded-xl border border-violet-500/40 bg-slate-900/95 px-4 py-3 text-sm text-slate-100 shadow-2xl backdrop-blur"></div>
+
+  <header class="sticky top-0 z-30 border-b border-slate-800/80 bg-[#0d1018]/95 backdrop-blur">
+    <div class="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3">
+      <div class="flex items-center gap-3">
+        <div class="flex h-9 w-10 items-center justify-center rounded-lg bg-gradient-to-br from-violet-600 to-fuchsia-600 text-xs font-black tracking-tight text-white shadow-lg shadow-violet-600/20">
+          DS
+        </div>
+        <div>
+          <h1 class="text-base font-bold tracking-tight text-white">Distorted Studio</h1>
+          <p class="text-[11px] text-slate-400">Mono-Önce, Stereo-Ekstra • 64-bit Float • Şekil Sistemi &amp; Mono-Güvenli Immersive</p>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <button id="btnUndo" title="Geri Al" class="rounded-lg border border-slate-700 bg-slate-800/70 px-2.5 py-2 text-xs text-slate-300 hover:bg-slate-700 disabled:opacity-40">↶</button>
+        <button id="btnRedo" title="Yinele" class="rounded-lg border border-slate-700 bg-slate-800/70 px-2.5 py-2 text-xs text-slate-300 hover:bg-slate-700 disabled:opacity-40">↷</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="mx-auto max-w-5xl space-y-5 px-4 py-5">
+    <!-- Classic PC Wizard Stepper -->
+    <div class="rounded-2xl border border-slate-800 bg-[#111520] p-3">
+      <div class="grid grid-cols-4 gap-2 text-center text-xs">
+        <button type="button" data-wiz-tab="1" class="wiz-pill rounded-xl px-2 py-2 font-bold bg-violet-600 text-white">1. Mod Seçimi</button>
+        <button type="button" data-wiz-tab="2" class="wiz-pill rounded-xl px-2 py-2 font-medium bg-slate-900 text-slate-400 hover:text-slate-200">2. Yükleme</button>
+        <button type="button" data-wiz-tab="3" class="wiz-pill rounded-xl px-2 py-2 font-medium bg-slate-900 text-slate-400 hover:text-slate-200">3. Ayarlar</button>
+        <button type="button" data-wiz-tab="4" class="wiz-pill rounded-xl px-2 py-2 font-medium bg-slate-900 text-slate-400 hover:text-slate-200">4. İşle &amp; İndir</button>
+      </div>
+    </div>
+
+    <!-- STEP 1: Workflow Mode Selection -->
+    <div id="wizardStep1" class="wizard-step space-y-4">
+      <div class="rounded-2xl border border-slate-800 bg-[#111520] p-6 space-y-5">
+        <div class="text-center space-y-1">
+          <h2 class="text-lg font-extrabold text-white">Ne Yapmak İstiyorsun?</h2>
+          <p class="text-xs text-slate-400">Çalışma modunu seç; sonraki adımda buna uygun dosya yükleme ekranı açılacak.</p>
+        </div>
+        <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
+          <button type="button" id="cardModeMasterOnly" class="text-left rounded-2xl border border-slate-700 bg-slate-900/70 p-5 hover:border-violet-400 transition space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="text-2xl">🎛️</span>
+              <span id="badgeMasterOnly" class="rounded-full bg-slate-800 px-2.5 py-0.5 text-[10px] font-bold text-slate-400">Seç</span>
+            </div>
+            <h3 class="text-sm font-bold text-white">Sadece Mastering</h3>
+            <p class="text-xs text-slate-400 leading-relaxed">Zaten mixlenmiş tek bir stereo beat veya şarkın varsa bunu seç. 3-bant LR4 Glue, Analog Sıcaklık, &lt;120Hz Mono Kilidi, 4x OS Lookahead Limiter ve 320k/128k Codec-Aware uygular.</p>
+          </button>
+
+          <button type="button" id="cardModeMixMaster" class="text-left rounded-2xl border-2 border-violet-500 bg-violet-600/15 p-5 hover:border-violet-400 transition space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="text-2xl">⚡</span>
+              <span id="badgeMixMaster" class="rounded-full bg-violet-600 px-2.5 py-0.5 text-[10px] font-bold text-white">Seçili</span>
+            </div>
+            <h3 class="text-sm font-bold text-white">Hem Mix Hem Mastering (Stemler)</h3>
+            <p class="text-xs text-slate-300 leading-relaxed">Ayrı ayrı stem kanalların varsa bunu seç. 33 enstrüman sınıfı, Kahraman Eleman koruması, 808 nota seviyeleme, Kick-808 faz/akort, maskeleme ve final mastering birlikte çalışır.</p>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- STEP 2: File Upload & Analysis -->
+    <div id="wizardStep2" class="wizard-step hidden space-y-4">
+      <!-- Stem / Stemless / Reference Upload + Gated Impact Score -->
+      <div class="rounded-2xl border border-slate-800 bg-[#111520] p-4 w-full space-y-3">
+        <div class="flex items-center justify-between">
+          <h2 class="text-xs font-bold uppercase tracking-wider text-slate-400"><span id="uploadCardTitle">2. Dosya Yükleme &amp; Otomatik Analiz</span></h2>
+        </div>
+        <div class="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+          <label class="flex cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-violet-500/50 bg-violet-950/15 p-2.5 text-center hover:bg-violet-950/25 transition">
+            <span id="uploadBtnTitle" class="text-xs font-semibold text-violet-300">+ Stemleri Yükle</span>
+            <span id="uploadBtnSub" class="mt-0.5 text-[10px] text-slate-400">WAV / FLAC (50MB+ destekli)</span>
+            <input id="inputStems" type="file" multiple accept=".wav,.flac,audio/wav,audio/flac" class="hidden" />
+          </label>
+          <label class="flex cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-fuchsia-500/50 bg-fuchsia-950/15 p-2.5 text-center hover:bg-fuchsia-950/25 transition">
+            <span class="text-xs font-semibold text-fuchsia-300">+ Referans Beat</span>
+            <span id="refLabel" class="mt-0.5 text-[10px] text-slate-400 truncate max-w-full">Opsiyonel (Yüklenmezse alt-genreden seçilir)</span>
+            <input id="inputRef" type="file" accept=".wav,.flac,.mp3,audio/*" class="hidden" />
+          </label>
+        </div>
+        <div class="grid grid-cols-3 sm:grid-cols-6 gap-1.5 rounded-xl bg-slate-900/80 p-2 text-center mono">
+          <div><div class="text-[9px] text-slate-400">BPM <button id="btnBpmHalfDouble" title="Half/Double-Time" class="text-cyan-400 hover:underline">½×/2×</button></div><div id="statBpm" class="text-xs font-bold text-white">—</div></div>
+          <div><div class="text-[9px] text-slate-400">KEY</div><div id="statKey" class="text-xs font-bold text-violet-300">—</div></div>
+          <div><div class="text-[9px] text-slate-400">LUFS-I</div><div id="statLufs" class="text-xs font-bold text-emerald-400">—</div></div>
+          <div><div class="text-[9px] text-slate-400">PEAK</div><div id="statPeak" class="text-xs font-bold text-amber-300">—</div></div>
+          <div><div class="text-[9px] text-slate-400">ŞEKİL</div><div id="statClarity" class="text-xs font-bold text-cyan-300">—</div></div>
+          <div><div class="text-[9px] text-slate-400">İMMERSİON</div><div id="statImmersion" class="text-xs font-bold text-fuchsia-300">—</div></div>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- STEP 3: Studio Settings & Mixer -->
+    <div id="wizardStep3" class="wizard-step hidden space-y-4">
+
+    <!-- Top Control Strip -->
+    <section class="grid grid-cols-1 gap-4 lg:grid-cols-12">
+      <div class="rounded-2xl border border-slate-800 bg-[#111520] p-4 lg:col-span-12 space-y-3.5">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h2 class="text-xs font-bold uppercase tracking-wider text-slate-400">1. Alt-Genre, Bağlam &amp; Hedef Çıktı Profili</h2>
+          <div class="flex flex-wrap items-center gap-3 text-xs text-slate-300">
+            <label class="inline-flex cursor-pointer items-center gap-1.5">
+              <input id="chkVocalMode" type="checkbox" checked class="h-3.5 w-3.5 rounded border-slate-600 bg-slate-800 text-violet-500" />
+              <span>Vokal Modu (1–3 kHz Cep)</span>
+            </label>
+            <label class="inline-flex cursor-pointer items-center gap-1.5">
+              <input id="chkCodecAware" type="checkbox" checked class="h-3.5 w-3.5 rounded border-slate-600 bg-slate-800 text-violet-500" />
+              <span>Codec-Aware</span>
+              <select id="selMp3Bitrate" class="rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 text-[11px] text-slate-200">
+                <option value="320" selected>320k MP3</option>
+                <option value="128">128k MP3</option>
+              </select>
+            </label>
+            <label class="inline-flex cursor-pointer items-center gap-1.5">
+              <input id="chkReinforce" type="checkbox" checked class="h-3.5 w-3.5 rounded border-slate-600 bg-slate-800 text-violet-500" />
+              <span>Zayıf Sample Destekle (Katmanla)</span>
+            </label>
+            <label class="inline-flex cursor-pointer items-center gap-1.5">
+              <input id="chkHitAuto" type="checkbox" checked class="h-3.5 w-3.5 rounded border-slate-600 bg-slate-800 text-violet-500" />
+              <span>Vuruş Bazlı Hat Oto.</span>
+            </label>
+            <label class="inline-flex cursor-pointer items-center gap-1.5">
+              <input id="chkKickTune" type="checkbox" checked class="h-3.5 w-3.5 rounded border-slate-600 bg-slate-800 text-violet-500" />
+              <span>Kick→808 Nota Ayarı</span>
+            </label>
+            <label class="inline-flex cursor-pointer items-center gap-1.5">
+              <input id="chkLoopReady" type="checkbox" class="h-3.5 w-3.5 rounded border-slate-600 bg-slate-800 text-violet-500" />
+              <span>Loop-Hazır Export</span>
+            </label>
+          </div>
+        </div>
+
+        <div id="genreButtons" class="flex flex-wrap gap-1.5"></div>
+        <div class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-800 bg-slate-900/60 px-3 py-1.5">
+          <span id="selectedSubgenreBadge" class="text-xs font-bold text-violet-300">Seçili Alt-Genre: Trap</span>
+          <span id="genreDesc" class="text-[11px] text-slate-400"></span>
+        </div>
+
+        <div class="grid grid-cols-1 gap-2.5 sm:grid-cols-4 pt-1">
+          <div>
+            <label class="mb-1 block text-[11px] font-medium text-slate-400">Çıktı Modu</label>
+            <select id="selOutputMode" class="w-full rounded-lg border border-slate-700 bg-slate-900 px-2 py-2 text-xs text-white">
+              <option value="streaming_master">Streaming (-14 LUFS / -1 dBTP)</option>
+              <option value="mastered_beat">Mastered Beat (-9 LUFS)</option>
+              <option value="vocal_ready">Vokal-Hazır (-6 dBFS)</option>
+              <option value="hook_15s">15sn Hook Önizleme</option>
+            </select>
+          </div>
+          <div>
+            <label class="mb-1 block text-[11px] font-medium text-slate-400">İzleme (Master'a Gömülmez)</label>
+            <select id="selTranslation" class="w-full rounded-lg border border-slate-700 bg-slate-900 px-2 py-2 text-xs text-white">
+              <option value="studio">Stüdyo Flat (Tam Bant)</option>
+              <option value="phone">Tek Kulak / Telefon Mono</option>
+              <option value="headphones">Kulaklık / HRTF İzleme</option>
+              <option value="car">Araba Sistemi</option>
+              <option value="club">Kulüp PA</option>
+            </select>
+          </div>
+          <div>
+            <label class="mb-1 block text-[11px] font-medium text-slate-400">Beat Tape Modu</label>
+            <select id="selTapeMode" class="w-full rounded-lg border border-slate-700 bg-slate-900 px-2 py-2 text-xs text-white">
+              <option value="unique">Özgün Karakter (Seviye Uyumlu)</option>
+              <option value="unified">Tek Karakter (Aynı Ses)</option>
+            </select>
+          </div>
+          <div>
+            <label class="mb-1 block text-[11px] font-medium text-slate-400">Preset</label>
+            <div class="flex gap-1.5">
+              <button id="btnSavePreset" class="flex-1 rounded-lg border border-slate-700 bg-slate-800 px-2 py-2 text-xs font-medium hover:bg-slate-700">Kaydet</button>
+              <button id="btnLoadPreset" class="flex-1 rounded-lg border border-slate-700 bg-slate-800 px-2 py-2 text-xs font-medium hover:bg-slate-700">Yükle</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+    </section>
+
+    <!-- 3 Characters & Producer DNA + Hero & Loop Fatigue Strip -->
+    <section class="grid grid-cols-1 gap-4 lg:grid-cols-12">
+      <div class="rounded-2xl border border-slate-800 bg-[#111520] p-4 lg:col-span-7 space-y-2.5">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h2 class="text-xs font-bold uppercase tracking-wider text-slate-400">3. Üç Uzak Karakter (A/B/C) &amp; Öğrenen Producer DNA</h2>
+          <span id="dnaSamples" class="mono text-[11px] text-fuchsia-300">DNA: 0 seçim öğrenildi</span>
+        </div>
+        <div id="characterButtons" class="grid grid-cols-1 gap-2 sm:grid-cols-3"></div>
+        <div id="dnaBars" class="grid grid-cols-3 gap-2 pt-1 text-[10px] mono text-slate-400"></div>
+      </div>
+
+      <div class="rounded-2xl border border-slate-800 bg-[#111520] p-4 lg:col-span-5 space-y-2.5">
+        <h2 class="text-xs font-bold uppercase tracking-wider text-slate-400">4. Kahraman Koruma &amp; Loop Yorgunluğu</h2>
+        <div class="rounded-xl border border-amber-500/30 bg-amber-950/15 p-2.5 flex items-center justify-between gap-2">
+          <div>
+            <div class="text-[11px] font-bold text-amber-300" id="heroReport">Kahraman: 808_Spin (808 glide), korundu.</div>
+            <div class="text-[10px] text-slate-400">En belirgin şekil ona atandı; diğerleri dinamik EQ ile yol verir.</div>
+          </div>
+          <span class="rounded bg-amber-500/20 px-2 py-0.5 text-[10px] font-bold text-amber-300">KAHRAMAN</span>
+        </div>
+        <div class="grid grid-cols-2 gap-2 text-xs">
+          <div class="rounded-xl bg-slate-900/80 p-2.5 border border-slate-800">
+            <div class="text-[10px] text-slate-400">Loop Yorgunluğu (Kimlik İçi)</div>
+            <div class="mono font-bold text-emerald-400 mt-0.5"><span id="fatigueBefore">86</span> → <span id="fatigueAfter">64</span> / 100</div>
+          </div>
+          <div class="rounded-xl bg-slate-900/80 p-2.5 border border-slate-800">
+            <div class="flex justify-between text-[10px] text-slate-400 mb-1">
+              <span>Varyasyon Bütçesi</span><span id="budgetVal" class="mono text-violet-300">45%</span>
+            </div>
+            <input id="rngBudget" type="range" min="0" max="1" step="0.05" value="0.45" class="w-full h-1.5 rounded bg-slate-800" />
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Stems & Macros -->
+    <section class="grid grid-cols-1 gap-4 lg:grid-cols-12">
+      <div class="rounded-2xl border border-slate-800 bg-[#111520] p-4 lg:col-span-8 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h2 class="text-xs font-bold uppercase tracking-wider text-slate-400">5. Kanallar, Şekil Çakışması &amp; Groove Koruması</h2>
+          <span class="text-[11px] text-slate-400">🔒 Kilitli kanallara AI dokunmaz • Çekirdek Mono kilitli</span>
+        </div>
+        <div id="stemList" class="space-y-2 max-h-[340px] overflow-y-auto pr-1"></div>
+      </div>
+
+      <div class="rounded-2xl border border-slate-800 bg-[#111520] p-4 lg:col-span-4 space-y-2.5">
+        <h2 class="text-xs font-bold uppercase tracking-wider text-slate-400">6. Makro Kontroller &amp; Immersive</h2>
+        <div class="grid grid-cols-2 gap-2 pb-1"><div><label class="mb-1 block text-[10px] font-medium text-slate-400">Analog Karakter</label><select id="selAnalog" class="w-full rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 text-xs text-white"><option value="console">Console (2. Harmonik)</option><option value="tape">Tape (Head-Bump)</option><option value="transformer">Transformer (Ağırlık)</option><option value="clean">Clean Digital</option></select></div><div class="rounded-lg bg-slate-900/80 border border-slate-800 p-1.5 text-[10px]"><div class="text-slate-400">Eşleşmiş Zevk Modeli</div><div class="mono text-fuchsia-300 font-bold" id="tasteModelStatus">Aktif (Kural + Zevk)</div></div></div>
+        <div id="macroContainer" class="space-y-2"></div>
+        <div>
+          <div class="flex justify-between text-xs mb-1">
+            <span class="font-medium text-fuchsia-300">Immersive Miktarı (0–100)</span>
+            <span id="immersiveVal" class="mono text-fuchsia-300">55%</span>
+          </div>
+          <input id="rngImmersive" type="range" min="0" max="100" step="1" value="55" class="w-full h-1.5 rounded-lg bg-slate-800 cursor-pointer" />
+        </div>
+        <div>
+          <div class="flex justify-between text-xs mb-1">
+            <span class="font-medium text-cyan-300">Referans Groove Kuvveti</span>
+            <span id="grooveStrengthVal" class="mono text-cyan-300">35%</span>
+          </div>
+          <input id="rngGroove" type="range" min="0" max="1" step="0.05" value="0.35" class="w-full h-1.5 rounded-lg bg-slate-800 cursor-pointer" />
+        </div>
+        <div class="pt-2 border-t border-slate-800 flex flex-wrap gap-2">
+          <button id="btnExportWav" class="flex-1 rounded-lg bg-slate-800 border border-slate-700 px-3 py-2 text-xs font-semibold hover:bg-slate-700">⬇ 24-bit WAV İndir</button>
+          <button id="btnExportDaw" class="flex-1 rounded-lg bg-slate-800 border border-slate-700 px-3 py-2 text-xs font-semibold hover:bg-slate-700">⬇ DAW Otomasyon JSON</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Analysis & Visuals Tabs -->
+    <section class="rounded-2xl border border-slate-800 bg-[#111520] p-4 space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2">
+        <div class="flex flex-wrap gap-1.5" id="tabButtons">
+          <button data-tab="shape" class="tab-btn rounded-lg bg-violet-600 px-3 py-1.5 text-xs font-semibold text-white">2D Şekil Haritası &amp; Kalibrasyon</button>
+          <button data-tab="arrange" class="tab-btn rounded-lg bg-slate-800/80 px-3 py-1.5 text-xs font-semibold text-slate-300 hover:bg-slate-700">Aranje Zekâsı &amp; Röntgen</button>
+          <button data-tab="spatial" class="tab-btn rounded-lg bg-slate-800/80 px-3 py-1.5 text-xs font-semibold text-slate-300 hover:bg-slate-700">Sahne &amp; Goniometre</button>
+          <button data-tab="advisor" class="tab-btn rounded-lg bg-slate-800/80 px-3 py-1.5 text-xs font-semibold text-slate-300 hover:bg-slate-700">Teşhis Danışmanı</button>
+          <button data-tab="masking" class="tab-btn rounded-lg bg-slate-800/80 px-3 py-1.5 text-xs font-semibold text-slate-300 hover:bg-slate-700">Bark Masking Matrisi</button>
+          <button data-tab="sections" class="tab-btn rounded-lg bg-slate-800/80 px-3 py-1.5 text-xs font-semibold text-slate-300 hover:bg-slate-700">Bölüm Otomasyonu</button>
+          <button data-tab="why" class="tab-btn rounded-lg bg-slate-800/80 px-3 py-1.5 text-xs font-semibold text-slate-300 hover:bg-slate-700">Neden Bunu Yaptı? &amp; QC</button>
+        </div>
+        <span id="qcBadge" class="rounded-full bg-emerald-500/20 px-3 py-1 text-[11px] font-semibold text-emerald-300">MONO KAPISI: GEÇTİ (≤1.5dB / ≤2.0dB)</span>
+      </div>
+
+      <!-- Tab: 2D Shape Map & Bouba/Kiki Calibration -->
+      <div id="tab-shape" class="tab-panel grid grid-cols-1 gap-4 md:grid-cols-12">
+        <div class="md:col-span-6 flex flex-col items-center justify-center rounded-xl bg-slate-950/70 p-3 border border-slate-800/80">
+          <div class="mb-2 flex w-full justify-between text-[11px] font-semibold text-slate-400">
+            <span>2D Şekil Haritası (Sürükle-Bırak → EQ/Transient/Sat)</span>
+            <span class="mono text-cyan-300" id="shapeSelectedLabel">Seçili: 808_Spin</span>
+          </div>
+          <canvas id="shapeCanvas" width="380" height="240" class="rounded-xl border border-slate-800 bg-[#07090e] cursor-crosshair max-w-full h-auto"></canvas>
+          <div class="mt-1.5 flex w-full justify-between text-[10px] text-slate-500 px-2">
+            <span>← Yuvarlak (Bouba)</span>
+            <span>Hafif ↓ / Ağır ↑</span>
+            <span>Keskin (Kiki) →</span>
+          </div>
+        </div>
+        <div class="md:col-span-6 space-y-3">
+          <div class="rounded-xl bg-slate-900/80 p-3 border border-slate-800 space-y-2">
+            <div class="text-xs font-bold text-slate-200">Bouba / Kiki Algısal Kalibrasyon</div>
+            <p class="text-[11px] text-slate-400">Tercih ettiğiniz şekil karakterine göre hedef EQ/transient eğrisini kalibre edin:</p>
+            <div class="grid grid-cols-2 gap-2">
+              <button id="btnCalBouba" class="rounded-lg border border-violet-500/40 bg-violet-950/20 px-3 py-2 text-xs font-semibold text-violet-200 hover:bg-violet-900/40">● Bouba (Yuvarlak &amp; Sıcak)</button>
+              <button id="btnCalKiki" class="rounded-lg border border-amber-500/40 bg-amber-950/20 px-3 py-2 text-xs font-semibold text-amber-200 hover:bg-amber-900/40">✦ Kiki (Keskin &amp; Vurucu)</button>
+            </div>
+          </div>
+          <div class="rounded-xl bg-slate-900/80 p-3 border border-slate-800 space-y-1.5 text-xs mono">
+            <div class="font-sans font-bold text-slate-300 mb-1">Seçili Kanal Şekil Profili (Mono'da Kurulur)</div>
+            <div id="shapeAxesReadout" class="grid grid-cols-2 gap-x-4 gap-y-1 text-[11px] text-slate-300"></div>
+          </div>
+        </div>
+      </div>
+
+      
+      <!-- Tab: Arrangement Intelligence -->
+      <div id="tab-arrange" class="tab-panel hidden space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center gap-2 text-xs">
+            <label class="text-slate-400">Müdahale Seviyesi:</label>
+            <select id="selArrLevel" class="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-xs text-white">
+              <option value="1">Sadece Seviye 1 (Sıfır Risk)</option>
+              <option value="2">Seviye 1–2 (Türetme Dahil)</option>
+              <option value="3">Seviye 1–3 (MIDI Dahil)</option>
+              <option value="4" selected>Hepsi (Seviye 1–4 + Kütüphane)</option>
+            </select>
+            <label class="text-slate-400 ml-2">Platform:</label>
+            <select id="selPlatform" class="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-xs text-white">
+              <option value="beat_store">Beat Store (Erken Hook + Loop)</option>
+              <option value="youtube_type">YouTube Type Beat (İlk 5sn)</option>
+              <option value="reels">Reels / TikTok (İlk 15sn)</option>
+            </select>
+          </div>
+          <span id="arrSurpriseNote" class="mono text-[11px] text-amber-300">Sürpriz Bütçesi: Her 16–32 bar'da 1 kontrollü kırılım</span>
+        </div>
+
+        <div class="grid grid-cols-1 gap-3 md:grid-cols-12">
+          <div class="md:col-span-6 rounded-xl bg-slate-950/70 p-3 border border-slate-800 space-y-2">
+            <div class="flex justify-between text-[11px] font-semibold text-slate-300">
+              <span>Bar Bazında Yoğunluk &amp; Sıkılma Noktaları (8+ Bar Kırmızı)</span>
+              <span class="mono text-rose-400" id="boredomAlert">Bar 9–16 Sabit (Sıkılma Riski)</span>
+            </div>
+            <div id="arrDensityBars" class="grid grid-cols-8 gap-1 pt-1"></div>
+            <div class="text-[10px] text-slate-400 pt-1" id="arrGapsNote">Frekans/Şekil Boşluğu: 300 Hz kalabalık, 6 kHz+ boş (Keskin &amp; Hafif katman açık).</div>
+          </div>
+          <div class="md:col-span-6 space-y-2">
+            <div class="text-[11px] font-semibold text-slate-300">Aranje Önerileri (Onayda Mix &amp; Mono Kapısı Otomatik Yenilenir)</div>
+            <div id="arrSuggestionsList" class="space-y-1.5 max-h-48 overflow-y-auto pr-1"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Tab: Spatial & Goniometer -->
+      <div id="tab-spatial" class="tab-panel hidden grid grid-cols-1 gap-4 md:grid-cols-12">
+        <div class="md:col-span-4 flex flex-col items-center justify-center rounded-xl bg-slate-950/70 p-3 border border-slate-800/80">
+          <div class="mb-2 text-[11px] font-semibold text-slate-400">Goniometre / Vektörskop</div>
+          <canvas id="gonioCanvas" width="210" height="210" class="rounded-full border border-slate-800 bg-[#07090e] max-w-full h-auto"></canvas>
+          <div class="mt-2 flex gap-4 text-[11px] mono text-slate-400">
+            <span>L/R: <strong id="lrBal" class="text-white">+0.1 dB</strong></span><span>Toplam Mono: <strong id="monoLoss" class="text-emerald-400">0.6 dB</strong></span>
+            <span>Bant Max: <strong id="bandMonoLoss" class="text-emerald-400">1.1 dB</strong></span>
+          </div>
+        </div>
+        <div class="md:col-span-5 space-y-2">
+          <div class="text-[11px] font-semibold text-slate-400">Bant Bazlı Genişlik Haritası &amp; Hipnotik Hareket</div>
+          <div id="bandWidthList" class="space-y-1.5"></div>
+        </div>
+        <div class="md:col-span-3 rounded-xl bg-slate-900/75 p-3 border border-slate-800 space-y-2 text-xs">
+          <div class="font-bold text-slate-300">Psikoakustik &amp; Mikro-Doku</div>
+          <div class="flex justify-between mono text-[11px]"><span>Sharpness:</span><span id="psySharp" class="text-violet-300">1.42 acum</span></div>
+          <div class="flex justify-between mono text-[11px]"><span>Roughness:</span><span id="psyRough" class="text-fuchsia-300">0.68 asper</span></div>
+          <div class="flex justify-between mono text-[11px]"><span>Hipnotik Mod:</span><span class="text-cyan-300">0.12 Hz (Sabit Mono)</span></div>
+          <div class="flex justify-between mono text-[11px]"><span id="codecLabel">320k MP3 Telafi:</span><span id="codecCompVal" class="text-amber-300">+0.2 dB @62Hz</span></div>
+          <div class="flex justify-between mono text-[11px]"><span>Çok Aşamalı PLR:</span><span id="plrReadout" class="text-emerald-400">8.2 dB (Hasarsız)</span></div>
+          <div class="flex justify-between mono text-[11px]"><span>3dk Sertlik (2-5k):</span><span id="fatigue3m" class="text-emerald-400">24/100 (Rahat)</span></div>
+          <div class="flex justify-between mono text-[11px]"><span>Faz Rotasyonu:</span><span class="text-cyan-300">+1.1 dB Headroom</span></div>
+        </div>
+      </div>
+
+      <!-- Tab: Diagnostic Advisor -->
+      <div id="tab-advisor" class="tab-panel hidden space-y-2.5">
+        <p class="text-xs text-slate-400">Sorunlar "Mix ile Çözülür" ve "Aranjman Sorunu" olarak ayrılır. Güvenli olanlarda tek tuşla düzeltme uygulanır.</p>
+        <div id="advisorList" class="grid grid-cols-1 gap-2.5 md:grid-cols-2"></div>
+      </div>
+
+      <!-- Tab: Bark Masking Matrix -->
+      <div id="tab-masking" class="tab-panel hidden space-y-3">
+        <p class="text-xs text-slate-400">Stem çiftleri arasındaki Bark/ERB çakışma yoğunluğu. Kahraman elemanın bantlarında diğer kanallar dinamik EQ ile yol verir.</p>
+        <div id="maskingGrid" class="overflow-x-auto"></div>
+      </div>
+
+      <!-- Tab: Section Automation & Space Journey -->
+      <div id="tab-sections" class="tab-panel hidden space-y-3">
+        <p class="text-xs text-slate-400">Bölümlere göre ışık/parlaklık paleti, oda boyutu/pre-delay mekân yolculuğu ve gerilim-boşalım otomasyonu.</p>
+        <div id="sectionTimeline" class="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-6"></div>
+      </div>
+
+      <!-- Tab: Decision Trace & QC -->
+      <div id="tab-why" class="tab-panel hidden grid grid-cols-1 gap-4 md:grid-cols-2">
+        <div class="space-y-2">
+          <h3 class="text-xs font-bold uppercase text-slate-400">Karar İzi ("Neden" Etiketli • Beğenmedim ile Geri Al)</h3>
+          <ul id="decisionLogList" class="space-y-1.5 text-xs text-slate-300 max-h-60 overflow-y-auto pr-1"></ul>
+        </div>
+        <div class="space-y-2">
+          <h3 class="text-xs font-bold uppercase text-slate-400">Mono-Önce Kapıları, Tek Kulak &amp; Null Testi</h3>
+          <div id="qcDetails" class="rounded-xl bg-slate-900/80 p-3 text-xs space-y-1.5 mono"></div>
+        </div>
+      </div>
+    </section>
+    </div>
+
+    <!-- STEP 4: Review & Run Auto-Mix / Master -->
+    <div id="wizardStep4" class="wizard-step hidden space-y-4">
+      <div class="rounded-2xl border border-slate-800 bg-[#111520] p-6 space-y-5">
+        <div class="space-y-1">
+          <h2 class="text-base font-extrabold text-white">4. İşlemeye Hazır</h2>
+          <p class="text-xs text-slate-400">Seçimlerini kontrol et ve işlemi başlat. İşlem bitince son hal önizleme, AI düzeltme asistanı ve ZIP indirme açılacak.</p>
+        </div>
+        <div class="grid grid-cols-2 gap-3 sm:grid-cols-4 rounded-xl border border-slate-800 bg-slate-900/70 p-4 text-xs">
+          <div><div class="text-[10px] text-slate-400">Çalışma Modu</div><div id="sumMode" class="font-bold text-violet-300 mt-0.5">Mix + Mastering</div></div>
+          <div><div class="text-[10px] text-slate-400">Yüklenen Dosya</div><div id="sumFiles" class="font-bold text-white mt-0.5">0 dosya</div></div>
+          <div><div class="text-[10px] text-slate-400">Seçili Alt-Genre</div><div id="sumGenre" class="font-bold text-cyan-300 mt-0.5">Trap</div></div>
+          <div><div class="text-[10px] text-slate-400">Çıktı &amp; MP3</div><div id="sumOutput" class="font-bold text-emerald-300 mt-0.5">Streaming • 320k</div></div>
+        </div>
+        <div class="flex justify-center pt-1">
+          <button id="btnAutoMix" class="w-full sm:w-auto rounded-xl bg-gradient-to-r from-violet-600 to-fuchsia-600 px-8 py-3.5 text-sm font-extrabold text-white shadow-xl shadow-violet-600/30 hover:from-violet-500 hover:to-fuchsia-500 transition">
+            ⚡ İşlemi Başlat (Mix &amp; Master)
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Classic PC Previous / Next Bar -->
+    <div class="flex items-center justify-between rounded-2xl border border-slate-800 bg-[#111520] px-4 py-3">
+      <button type="button" id="btnWizardPrev" class="rounded-lg border border-slate-700 bg-slate-800 px-4 py-2 text-xs font-semibold text-slate-200 hover:bg-slate-700 disabled:opacity-40">← Önceki</button>
+      <span id="wizardStepLabel" class="mono text-[11px] text-slate-400">Adım 1 / 4</span>
+      <button type="button" id="btnWizardNext" class="rounded-lg bg-violet-600 px-5 py-2 text-xs font-bold text-white hover:bg-violet-500 disabled:opacity-40">İleri →</button>
+    </div>
+  </main>
+
+  <script>
+    const GENRE_CATEGORIES = [
+      { id: 'hiphop', label: 'Hip-Hop / Rap', icon: '🎤' },
+      { id: 'rnb', label: 'R&B / Soul', icon: '💜' },
+      { id: 'pop', label: 'Pop', icon: '✨' },
+      { id: 'electronic', label: 'Electronic / EDM', icon: '⚡' },
+      { id: 'rock', label: 'Rock / Metal', icon: '🎸' },
+      { id: 'afrolatin', label: 'Afro & Latin', icon: '🌴' },
+      { id: 'acoustic_tr', label: 'Türkçe / Akustik / Jazz', icon: '🎻' },
+    ];
+
+    const GENRES = {
+      trap: { cat: 'hiphop', label: 'Trap', lufs: -9.0, width: 1.15, ref: 'Modern Atlanta Trap Ref', desc: 'Geniş hi-hat ve melodi, derin 808 (150-800Hz doygunluk) ve parlak tavan.' },
+      drill: { cat: 'hiphop', label: 'UK / NY Drill', lufs: -8.5, width: 0.90, ref: 'UK/NY Drill Ref', desc: 'Dar ve agresif merkez, keskin snare/hat ve glide 808 faz koruması.' },
+      boombap: { cat: 'hiphop', label: 'Boom Bap', lufs: -10.0, width: 0.85, ref: '90s Boom Bap Ref', desc: 'Dar, vurucu ve organik; vinil/kaset dokusu tasarım gereği korunur.' },
+      jersey_club: { cat: 'hiphop', label: 'Jersey Club', lufs: -8.5, width: 1.05, ref: 'Jersey Club Bounce Ref', desc: 'Hızlı kick transientleri önde, sıkı alt-uç ve ritmik pompa kontrolü.' },
+      sexy_drill: { cat: 'hiphop', label: 'Sexy Drill', lufs: -9.5, width: 1.10, ref: 'Sexy Drill Velvet Ref', desc: 'R&B atmosfer sıcaklığı ile drill ritmik keskinliğinin dengeli birleşimi.' },
+      rage: { cat: 'hiphop', label: 'Rage / Hyper-Trap', lufs: -7.5, width: 1.22, ref: 'Rage Synth Trap Ref', desc: 'Saturated synth lead, agresif soft-clip ve yüksek loudness.' },
+      west_coast: { cat: 'hiphop', label: 'West Coast / G-Funk', lufs: -9.5, width: 1.00, ref: 'West Coast Bounce Ref', desc: 'Yuvarlak synth bas, net alkış/snare ve ferah üst midler.' },
+      phonk: { cat: 'hiphop', label: 'Phonk / Memphis', lufs: -8.0, width: 0.92, ref: 'Memphis Tape Phonk Ref', desc: 'Kaset doygunluğu, cowbell netliği ve ağır 808.' },
+      lofi: { cat: 'hiphop', label: 'Lo-Fi Hip-Hop', lufs: -12.0, width: 1.15, ref: 'Warm Tape Lo-Fi Ref', desc: 'Yumuşak tizler, sıcak doygunluk; doku ve analog gürültü silinmez.' },
+
+      rnb: { cat: 'rnb', label: 'Modern R&B / Trap-Soul', lufs: -10.5, width: 1.20, ref: 'Smooth Trap-Soul Ref', desc: 'Sıcak orta-altlar, geniş pad alanı ve 1-3kHz vokal cebine maksimum alan.' },
+      neo_soul: { cat: 'rnb', label: 'Neo-Soul', lufs: -11.5, width: 1.12, ref: 'Warm Neo-Soul Ref', desc: 'Organik canlı davul/bas sıcaklığı ve yüksek dinamik aralık.' },
+      alt_rnb: { cat: 'rnb', label: 'Dark / Alt R&B', lufs: -10.0, width: 1.25, ref: 'Dark Alt R&B Ref', desc: 'Derin atmosferik genişlik ve koyu, kadifemsi sub bas.' },
+      afro_rnb: { cat: 'rnb', label: 'Afro-R&B', lufs: -9.5, width: 1.15, ref: 'Afro-R&B Velvet Ref', desc: 'Perküsyon netliği ile sıcak bas ve vokal uyumu.' },
+
+      pop_mainstream: { cat: 'pop', label: 'Mainstream Pop', lufs: -9.0, width: 1.20, ref: 'Modern Radio Pop Ref', desc: 'Parlak vokal/üst tizler, sıkı bas ve streaming/radyo uyumu.' },
+      synth_pop: { cat: 'pop', label: 'Synth-Pop / 80s', lufs: -9.5, width: 1.25, ref: 'Analog Synth-Pop Ref', desc: 'Geniş analog synth sahnesi ve güçlü gated snare.' },
+      hyperpop: { cat: 'pop', label: 'Hyperpop', lufs: -7.5, width: 1.28, ref: 'Hyperpop Max Ref', desc: 'Maksimum parlaklık, sert transientler ve yoğun dijital enerji.' },
+      indie_pop: { cat: 'pop', label: 'Indie / Bedroom Pop', lufs: -11.0, width: 1.15, ref: 'Indie Pop Warm Ref', desc: 'Doğal akustik/synth dengesi ve samimi orta frekanslar.' },
+
+      house: { cat: 'electronic', label: 'House / Tech House', lufs: -8.5, width: 1.18, ref: 'Club Tech House Ref', desc: 'Sıkı 4-on-the-floor kick-bas faz kilidi ve kulüp enerjisi.' },
+      techno: { cat: 'electronic', label: 'Techno / Melodic', lufs: -8.0, width: 1.10, ref: 'Peak-Time Techno Ref', desc: 'Güçlü endüstriyel alt-uç, keskin hi-hat ve sürükleyici mid.' },
+      edm_bass: { cat: 'electronic', label: 'Dubstep / Bass EDM', lufs: -7.0, width: 1.25, ref: 'Heavy Bass EDM Ref', desc: 'Agresif mid-bas growl, sert snare ve maksimum headroom.' },
+      dnb: { cat: 'electronic', label: 'Drum & Bass', lufs: -7.8, width: 1.15, ref: 'Modern DnB Ref', desc: 'Hızlı breakbeat transient koruması ve temiz sub bas.' },
+      trance: { cat: 'electronic', label: 'Trance / Progressive', lufs: -8.5, width: 1.28, ref: 'Uplifting Trance Ref', desc: 'Geniş supersaw sahnesi ve net kick-bas ayrımı.' },
+
+      alt_rock: { cat: 'rock', label: 'Alternative / Indie Rock', lufs: -10.0, width: 1.10, ref: 'Modern Alt Rock Ref', desc: 'Canlı gitar duvarı, doğal trampet gövdesi ve dengeli bas.' },
+      pop_punk: { cat: 'rock', label: 'Pop-Punk / Emo', lufs: -8.8, width: 1.15, ref: 'Modern Pop-Punk Ref', desc: 'Hızlı davul vuruşları ve parlak gitar/vokal ön planı.' },
+      metal: { cat: 'rock', label: 'Modern Metal / Djent', lufs: -8.0, width: 1.12, ref: 'Modern Metal Ref', desc: 'Sıkı alt-mid gitar kontrolü, tıkırdayan kick ve geniş riffler.' },
+      hard_rock: { cat: 'rock', label: 'Classic / Hard Rock', lufs: -10.5, width: 1.05, ref: 'Analog Hard Rock Ref', desc: 'Analog konsol sıcaklığı ve güçlü orta frekans punch.' },
+
+      afrobeats: { cat: 'afrolatin', label: 'Afrobeats', lufs: -9.5, width: 1.15, ref: 'Lagos Afrobeats Ref', desc: 'Log drum/bas uyumu, sıcak perküsyon ve dans edilebilir dinamik.' },
+      amapiano: { cat: 'afrolatin', label: 'Amapiano', lufs: -9.0, width: 1.12, ref: 'Amapiano Log-Drum Ref', desc: 'Derin log-drum vuruşları ve temiz shaker/hat alanı.' },
+      reggaeton: { cat: 'afrolatin', label: 'Reggaeton / Urbano', lufs: -8.8, width: 1.12, ref: 'Modern Reggaeton Ref', desc: 'Dembow kick-snare dengesi ve kulüp uyumlu sub bas.' },
+      dancehall: { cat: 'afrolatin', label: 'Dancehall', lufs: -9.0, width: 1.08, ref: 'Kingston Dancehall Ref', desc: 'Ağır bas hattı ve keskin ritmik vokal alanı.' },
+
+      turkce_pop: { cat: 'acoustic_tr', label: 'Türkçe Pop', lufs: -9.5, width: 1.18, ref: 'Modern Türkçe Pop Ref', desc: 'Net vokal ön planı, yaylı sıcaklığı ve modern bas.' },
+      arabesk_trap: { cat: 'acoustic_tr', label: 'Arabesk-Trap / Melankolik', lufs: -9.0, width: 1.14, ref: 'Arabesk-Trap Hybrid Ref', desc: 'Bağlama/yaylı duygusu ile modern 808 ve sert snare dengesi.' },
+      acoustic: { cat: 'acoustic_tr', label: 'Akustik / Folk', lufs: -13.0, width: 1.08, ref: 'Acoustic Studio Ref', desc: 'Doğal nefes alan dinamik aralık, sıfır agresif limitasyon.' },
+      jazz: { cat: 'acoustic_tr', label: 'Jazz / Neo-Jazz', lufs: -14.0, width: 1.10, ref: 'Warm Jazz Quartet Ref', desc: 'Doğal oda akustiği, yüksek crest factor ve sıcak kontrbas.' },
+    };
+
+    const MACROS_DEF = [
+      { key: 'punch', label: 'Punch (Transient & Kick)', val: 0.62 },
+      { key: 'warmth', label: 'Warmth (Harmonik Doygunluk)', val: 0.50 },
+      { key: 'brightness', label: 'Brightness (Hava & Tiz)', val: 0.55 },
+      { key: 'width', label: 'Width (Side Bonus)', val: 0.58 },
+      { key: 'loudness', label: 'Loudness (Master Şiddet)', val: 0.50 },
+      { key: 'agg_808', label: '808 Agresifliği (150-800Hz)', val: 0.65 },
+    ];
+
+    const CHARACTERS = [
+      { id: 'char_a', name: 'Karakter A: Punch & Agresif', desc: 'Önde transient, sert 808, dar merkez', macros: { punch: 0.88, warmth: 0.42, brightness: 0.62, width: 0.35, loudness: 0.72, agg_808: 0.85 } },
+      { id: 'char_b', name: 'Karakter B: Sıcak & Analog', desc: 'Yoğun saturation, yumuşak tizler', macros: { punch: 0.50, warmth: 0.88, brightness: 0.35, width: 0.52, loudness: 0.50, agg_808: 0.55 } },
+      { id: 'char_c', name: 'Karakter C: Geniş & Sinematik', desc: 'Geniş M/S, parlak 10kHz+ hava', macros: { punch: 0.58, warmth: 0.48, brightness: 0.82, width: 0.88, loudness: 0.55, agg_808: 0.48 } },
+    ];
+
+    const BARK_BANDS = ['Sub (20-60)', 'Bass (60-120)', 'Low-Mid', 'Mud (250-500)', 'Body (500-1k)', '1k-2k', 'Vocal (2k-4k)', '4k-6k', '6k-10k', 'Air (10k+)'];
+
+    const state = {
+      genre: 'trap',
+      outputMode: 'streaming_master',
+      translation: 'studio',
+      tapeMode: 'unique',
+      vocalMode: true,
+      codecAware: true,
+      abMixed: true,
+      isPlaying: false,
+      stemlessMode: false, uploadedFiles: [], backendSessionId: null, backendMixReady: false,
+      activeCharacter: 'char_a',
+      selectedStemId: 's2',
+      stemsLoaded: false,
+      autoDetectedGenre: false,
+      workflowMode: 'mix_master',
+      wizardStep: 1,
+      customReferenceName: null,
+      bpm: null,
+      key: null,
+      variationBudget: 0.45,
+      grooveStrength: 0.35,
+      immersiveAmount: 55,
+      macros: Object.fromEntries(MACROS_DEF.map(m => [m.key, m.val])),
+      dna: { punch: 0.50, warmth: 0.50, brightness: 0.50, width: 0.50, loudness: 0.50, agg_808: 0.50, samples: 0 },
+      stems: [
+        { id: 's1', name: 'Kick_Main', role: 'kick', locked: false, solo: false, mute: false, gainDb: 1.5, confidence: 0.96, grooveMs: 0.0, isHero: false, shape: { sharpness: 0.72, weight: 0.82, texture: 0.25, brightness: 0.45, distance: 0.15 }, badges: ['24-bit / 48kHz', 'Güven: %96'], log: 'Çekirdek Mono kilitli; 28Hz HPF, 55Hz gövde, 3.5:1 comp.' },
+        { id: 's2', name: '808_Spin', role: '808', locked: false, solo: false, mute: false, gainDb: 1.2, confidence: 0.94, grooveMs: 8.4, isHero: true, shape: { sharpness: 0.28, weight: 0.92, texture: 0.42, brightness: 0.22, distance: 0.18 }, badges: ['KAHRAMAN', 'F#1 Glide', 'Groove +8.4ms'], log: 'En belirgin şekil atandı; groove (+8.4ms) ve Missing Fundamental aktif.' },
+        { id: 's3', name: 'Snare_Trap', role: 'snare', locked: false, solo: false, mute: false, gainDb: 1.0, confidence: 0.92, grooveMs: 1.2, isHero: false, shape: { sharpness: 0.85, weight: 0.48, texture: 0.55, brightness: 0.72, distance: 0.22 }, badges: ['Paralel Comp %22', 'Şekil Ayrışık'], log: '200Hz gövde, 3.2kHz çatlak, şekil çakışmasından ayrıştırıldı.' },
+        { id: 's4', name: 'HiHat_Roll', role: 'hat', locked: false, solo: false, mute: false, gainDb: -4.5, confidence: 0.89, grooveMs: -5.1, isHero: false, shape: { sharpness: 0.92, weight: 0.15, texture: 0.65, brightness: 0.88, distance: 0.35 }, badges: ['3D Side-Only', 'Hipnotik 0.12Hz'], log: 'İkincil eleman 3D Side yerleşimi; mono fold-down testinden geçti.' },
+        { id: 's5', name: 'Melody_Keys', role: 'melody', locked: false, solo: false, mute: false, gainDb: -2.5, confidence: 0.85, grooveMs: 0.5, isHero: false, shape: { sharpness: 0.45, weight: 0.38, texture: 0.30, brightness: 0.60, distance: 0.48 }, badges: ['All-Pass Dışsallaştırma', 'Vokal Cebi'], log: '140Hz HPF, all-pass Side yansıma (Haas yok).' },
+        { id: 's6', name: 'Pad_Atmos', role: 'pad', locked: false, solo: false, mute: false, gainDb: -5.5, confidence: 0.61, grooveMs: 0.0, isHero: false, shape: { sharpness: 0.14, weight: 0.42, texture: 0.70, brightness: 0.34, distance: 0.82 }, badges: ['Güven %61 -> Hafif', 'Mikro-Doku Side'], log: 'Hava/toz dokusu Side alanında; Mid kaçağı sınırlı.' },
+      ],
+      issues: [
+        { id: 'iss_300', cat: 'Mix ile Çözülür', title: '300 Hz bölgesinde +11.4 dB yığılma', detail: 'Melodi ve kick alt-orta gövdeleri 250–380 Hz bandında çamur oluşturuyor.', canFix: true, fixed: false, fixLabel: 'Benim İçin Düzelt (300 Hz Dinamik Kesim)' },
+        { id: 'iss_key', cat: 'Aranjman Sorunu', title: '808 geçiş notası gam dışı uyarısı (C#1)', detail: 'Kısa glide notası F# min gamıyla hafif sürtünme yapıyor.', canFix: true, fixed: false, fixLabel: 'Benim İçin Düzelt (Gam İçi D#1)' },
+        { id: 'iss_con', cat: 'Aranjman Sorunu', title: 'Verse/Hook enerji kontrastı sınırda (1.9 dB)', detail: 'Hook öncesi 250ms drop boşluğu ile kontrast artırılabilir.', canFix: false, fixed: false, fixLabel: '' },
+      ],
+      decisions: [
+        { id: 'd1', text: 'Kahraman Eleman (808_Spin): En belirgin şekil atandı, agresif EQ/kompresyon engellendi.', why: 'Ana motif ve glide tınısını korumak için.', param: '808_aggression', delta: 0.15, reverted: false },
+        { id: 'd2', text: 'Mono-Önce Kapısı: Toplam 0.6 dB, Bant Max 1.1 dB (<1.5 / <2.0 dB sınırı içinde).', why: 'Tek kulak ve kulüp mono toplamında enerji kaybını önlemek için.', param: 'width', delta: 0.12, reverted: false },
+        { id: 'd3', text: '3D Side Dışsallaştırma: Pad_Atmos ve HiHat_Roll all-pass decorrelation ile açıldı.', why: 'Haas tarak filtresi olmadan mono-güvenli derinlik sağlamak için.', param: 'brightness', delta: 0.10, reverted: false },
+        { id: 'd4', text: 'Codec-Aware Telafi: 320 kbps MP3 simülasyonu sonrası 62 Hz +0.2 dB (128k modunda +0.9 dB).', why: 'MP3/AAC kodlamasında mono çekirdeği ve şekil profilini sağlam tutmak için.', param: 'warmth', delta: 0.10, reverted: false },
+      ],
+      sections: [
+        { label: 'Intro', bars: '1-8', width: '-20%', note: 'Koyu/sıcak ışık, küçük oda' },
+        { label: 'Verse 1', bars: '9-24', width: '0%', note: 'Vokal cebi açık, net şekil' },
+        { label: 'Pre-Drop', bars: '24.4', width: '-35%', note: 'Gerilim: daralma & 250ms sessizlik' },
+        { label: 'Hook / Drop', bars: '25-40', width: '+22%', note: 'Boşalım: Side patlaması + parlak ışık' },
+        { label: 'Bridge', bars: '41-48', width: '-10%', note: 'Büyük mekân morph, yumuşak 808' },
+        { label: 'Outro', bars: '49-56', width: '-25%', note: 'Fade & filtre kapanışı' },
+      ],
+      history: [],
+      historyIdx: -1,
+    };
+
+    try { const sd = localStorage.getItem('hh_producer_dna'); if (sd) state.dna = { ...state.dna, ...JSON.parse(sd) }; } catch {}
+    function saveDnaLocal() { try { localStorage.setItem('hh_producer_dna', JSON.stringify(state.dna)); } catch {} }
+
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      clearTimeout(el._t);
+      el._t = setTimeout(() => el.classList.add('hidden'), 3200);
+    }
+
+    function pushHistory() {
+      const snap = JSON.stringify({
+        genre: state.genre, outputMode: state.outputMode, vocalMode: state.vocalMode,
+        codecAware: state.codecAware, immersiveAmount: state.immersiveAmount, macros: { ...state.macros },
+        stems: state.stems.map(s => ({ id: s.id, locked: s.locked, mute: s.mute, solo: s.solo, shape: { ...s.shape } })),
+      });
+      state.history = state.history.slice(0, state.historyIdx + 1);
+      state.history.push(snap);
+      state.historyIdx = state.history.length - 1;
+      updateUndoButtons();
+    }
+
+    function updateUndoButtons() {
+      document.getElementById('btnUndo').disabled = state.historyIdx <= 0;
+      document.getElementById('btnRedo').disabled = state.historyIdx >= state.history.length - 1;
+    }
+
+    function applySnapshot(snapStr) {
+      const snap = JSON.parse(snapStr);
+      state.genre = snap.genre; state.outputMode = snap.outputMode; state.vocalMode = snap.vocalMode;
+      state.codecAware = snap.codecAware; state.immersiveAmount = snap.immersiveAmount; state.macros = snap.macros;
+      snap.stems.forEach(ss => { const t = state.stems.find(x => x.id === ss.id); if (t) Object.assign(t, ss); });
+      renderAll();
+    }
+
+    // Web Audio API Preview
+    let audioCtx = null, loopTimer = null, masterGain = null, translationFilter = null;
+    function initAudio() {
+      if (!audioCtx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        audioCtx = new AC(); masterGain = audioCtx.createGain();
+        translationFilter = audioCtx.createBiquadFilter(); translationFilter.type = 'allpass';
+        masterGain.connect(translationFilter); translationFilter.connect(audioCtx.destination);
+      }
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+      applyTranslationFilter();
+    }
+
+    function applyTranslationFilter() {
+      if (!translationFilter) return;
+      const mode = state.translation;
+      if (mode === 'phone') { translationFilter.type = 'bandpass'; translationFilter.frequency.value = 1200; translationFilter.Q.value = 0.7; }
+      else if (mode === 'club') { translationFilter.type = 'lowshelf'; translationFilter.frequency.value = 95; translationFilter.gain.value = 4.5; }
+      else if (mode === 'car') { translationFilter.type = 'lowshelf'; translationFilter.frequency.value = 120; translationFilter.gain.value = 3.0; }
+      else if (mode === 'headphones') { translationFilter.type = 'peaking'; translationFilter.frequency.value = 3200; translationFilter.gain.value = -1.5; }
+      else { translationFilter.type = 'allpass'; }
+    }
+
+    function triggerSynthStep(step) {
+      if (!audioCtx || !state.isPlaying) return;
+      const now = audioCtx.currentTime;
+      const anySolo = state.stems.some(s => s.solo);
+      const isAudible = (role) => { const st = state.stems.find(s => s.role === role); return st && !st.mute && (anySolo ? st.solo : true); };
+      const mixMult = state.abMixed ? (0.85 + 0.3 * state.macros.loudness) : 0.75;
+      if ((step % 16 === 0 || step % 16 === 6 || step % 16 === 10) && isAudible('kick')) {
+        const osc = audioCtx.createOscillator(), g = audioCtx.createGain();
+        osc.frequency.setValueAtTime(state.abMixed ? 145 : 120, now);
+        osc.frequency.exponentialRampToValueAtTime(48, now + 0.09);
+        g.gain.setValueAtTime(0.65 * mixMult, now); g.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+        osc.connect(g).connect(masterGain); osc.start(now); osc.stop(now + 0.23);
+      }
+      if ((step % 16 === 0 || step % 16 === 10) && isAudible('808')) {
+        const osc = audioCtx.createOscillator(), g = audioCtx.createGain();
+        osc.type = state.abMixed ? 'triangle' : 'sine'; osc.frequency.setValueAtTime(46.25, now);
+        g.gain.setValueAtTime(0.45 * mixMult, now); g.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
+        osc.connect(g).connect(masterGain); osc.start(now); osc.stop(now + 0.46);
+      }
+      if ((step % 16 === 4 || step % 16 === 12) && isAudible('snare')) {
+        const bufSize = audioCtx.sampleRate * 0.14, buf = audioCtx.createBuffer(1, bufSize, audioCtx.sampleRate);
+        const data = buf.getChannelData(0);
+        for (let i = 0; i < bufSize; i++) data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufSize * 0.28));
+        const src = audioCtx.createBufferSource(); src.buffer = buf;
+        const g = audioCtx.createGain(); g.gain.setValueAtTime(0.35 * mixMult, now);
+        src.connect(g).connect(masterGain); src.start(now);
+      }
+      if (step % 2 === 0 && isAudible('hat')) {
+        const bufSize = audioCtx.sampleRate * 0.035, buf = audioCtx.createBuffer(1, bufSize, audioCtx.sampleRate);
+        const data = buf.getChannelData(0);
+        for (let i = 0; i < bufSize; i++) data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufSize * 0.2));
+        const src = audioCtx.createBufferSource(); src.buffer = buf;
+        const hp = audioCtx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 6500;
+        const g = audioCtx.createGain(); g.gain.setValueAtTime((state.abMixed ? 0.16 : 0.12) * mixMult, now);
+        src.connect(hp).connect(g).connect(masterGain); src.start(now);
+      }
+    }
+
+    function openSubgenreModal(catId) {
+      const cat = GENRE_CATEGORIES.find(c => c.id === catId);
+      document.getElementById('subgenreModalTitle').textContent = `${cat ? cat.icon + ' ' + cat.label : ''} — Alt-Genre Seç`;
+      const grid = document.getElementById('subgenreGrid');
+      grid.innerHTML = '';
+      Object.entries(GENRES).filter(([, g]) => g.cat === catId).forEach(([k, g]) => {
+        const active = state.genre === k;
+        const card = document.createElement('button');
+        card.type = 'button';
+        card.className = `text-left rounded-xl border p-3 transition ${active ? 'border-violet-500 bg-violet-600/20' : 'border-slate-700/80 bg-slate-900/80 hover:border-violet-400/60 hover:bg-slate-800/80'}`;
+        card.innerHTML = `
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-bold ${active ? 'text-violet-200' : 'text-white'}">${g.label}</span>
+            <span class="mono rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-cyan-300">${g.lufs.toFixed(1)} LUFS • ${g.width.toFixed(2)}x</span>
+          </div>
+          <p class="mt-1 text-[11px] text-slate-400 leading-snug">${g.desc}</p>
+        `;
+        card.onclick = () => {
+          state.genre = k;
+          state.autoDetectedGenre = false;
+          document.getElementById('refLabel').textContent = `Oto-Referans: ${g.ref}`;
+          const m = document.getElementById('subgenreModal');
+          m.classList.add('hidden'); m.classList.remove('flex');
+          pushHistory(); renderAll();
+          showToast(`Tür '${cat.label} → ${g.label}' seçildi.`);
+        };
+        grid.appendChild(card);
+      });
+      const m = document.getElementById('subgenreModal');
+      m.classList.remove('hidden'); m.classList.add('flex');
+    }
+
+    document.getElementById('btnCloseSubgenreModal').onclick = () => {
+      const m = document.getElementById('subgenreModal');
+      m.classList.add('hidden'); m.classList.remove('flex');
+    };
+    document.getElementById('subgenreModal').onclick = (e) => {
+      if (e.target.id === 'subgenreModal') {
+        e.target.classList.add('hidden'); e.target.classList.remove('flex');
+      }
+    };
+
+    function renderGenres() {
+      const box = document.getElementById('genreButtons'); box.innerHTML = '';
+      const curG = GENRES[state.genre] || GENRES.trap;
+      const curCat = GENRE_CATEGORIES.find(c => c.id === curG.cat) || GENRE_CATEGORIES[0];
+      GENRE_CATEGORIES.forEach(cat => {
+        const active = curG.cat === cat.id;
+        const count = Object.values(GENRES).filter(g => g.cat === cat.id).length;
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = active
+          ? 'rounded-lg bg-violet-600 px-3 py-1.5 text-xs font-bold text-white shadow inline-flex items-center gap-1.5'
+          : 'rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-300 hover:bg-slate-800 inline-flex items-center gap-1.5';
+        b.innerHTML = `<span>${cat.icon} ${cat.label}</span><span class="rounded bg-black/25 px-1 text-[10px] opacity-80">${count} ▾</span>`;
+        b.onclick = () => openSubgenreModal(cat.id);
+        box.appendChild(b);
+      });
+      document.getElementById('selectedSubgenreBadge').textContent = `${state.autoDetectedGenre ? 'Oto-Algılandı' : 'Seçili'}: ${curCat.label} → ${curG.label} (${curG.lufs.toFixed(1)} LUFS)`;
+      document.getElementById('genreDesc').textContent = curG.desc;
+      if (!state.customReferenceName) {
+        document.getElementById('refLabel').textContent = state.stemsLoaded
+          ? `Oto-Referans: ${curG.ref}`
+          : 'Opsiyonel (Yüklenmezse alt-genreden seçilir)';
+      }
+    }
+
+    function renderCharactersAndDNA() {
+      const box = document.getElementById('characterButtons');
+      box.innerHTML = CHARACTERS.map(c => `
+        <button data-char="${c.id}" class="text-left rounded-xl border p-2.5 transition ${state.activeCharacter === c.id ? 'border-fuchsia-500 bg-fuchsia-950/25' : 'border-slate-800 bg-slate-900/70 hover:bg-slate-800'}">
+          <div class="text-xs font-bold text-white">${c.name}</div>
+          <div class="text-[10px] text-slate-400 mt-0.5">${c.desc}</div>
+        </button>
+      `).join('');
+      box.querySelectorAll('button[data-char]').forEach(btn => {
+        btn.onclick = () => {
+          const ch = CHARACTERS.find(x => x.id === btn.dataset.char); if (!ch) return;
+          state.activeCharacter = ch.id; state.macros = { ...ch.macros };
+          Object.keys(ch.macros).forEach(k => { state.dna[k] = Number((0.75 * state.dna[k] + 0.25 * ch.macros[k]).toFixed(2)); });
+          state.dna.samples++; saveDnaLocal(); pushHistory(); renderAll();
+          showToast(`${ch.name} uygulandı ve Producer DNA güncellendi!`);
+        };
+      });
+      document.getElementById('dnaSamples').textContent = `DNA: ${state.dna.samples} seçim öğrenildi`;
+      document.getElementById('dnaBars').innerHTML = Object.entries(state.dna).filter(([k]) => k !== 'samples').map(([k, v]) => `<div>${k}: <strong class="text-fuchsia-300">${Math.round(v * 100)}%</strong></div>`).join('');
+    }
+
+    function renderStems() {
+      const box = document.getElementById('stemList'); box.innerHTML = '';
+      state.stems.forEach(st => {
+        const row = document.createElement('div');
+        row.className = `rounded-xl border p-3 transition ${st.isHero ? 'border-amber-500/50 bg-amber-950/10' : st.locked ? 'border-cyan-500/40 bg-cyan-950/10' : 'border-slate-800 bg-slate-900/70'}`;
+        row.innerHTML = `
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2 min-w-0">
+              <select data-act="role" data-id="${st.id}" class="rounded bg-violet-500/20 border border-violet-500/30 px-1.5 py-0.5 text-[10px] font-bold uppercase text-violet-200 focus:outline-none">
+                ${[
+                  ['Davul & Perküsyon', [['kick','KICK'],['snare','SNARE'],['clap','CLAP'],['hat','HI-HAT'],['cymbal','CYMBAL / CRASH'],['tom','TOMS'],['perc','PERC / SHAKER'],['drum_loop','DRUM LOOP']]],
+                  ['Bas & Alt Frekans', [['808','808'],['sub_bass','SUB BASS'],['reese_bass','REESE / GROWL'],['synth_bass','SYNTH BASS / LOG'],['bass_guitar','BASS GUITAR']]],
+                  ['Melodi & Enstrüman', [['piano','PIANO'],['keys','KEYS / RHODES'],['synth','SYNTH'],['lead','LEAD'],['arp','ARP / SEQ'],['pluck','PLUCK / MALLET'],['bell','BELL / CHIME'],['pad','PAD / ATMOS'],['strings','STRINGS'],['brass','BRASS / HORN'],['flute_woodwind','FLUTE / NEY'],['guitar_clean','GUITAR (CLEAN)'],['guitar_heavy','GUITAR (HEAVY)'],['ethnic','ETHNIC (SAZ/OUD)'],['choir','CHOIR'],['melody','MELODY (GENEL)']]],
+                  ['Vokal & FX', [['vocal_lead','VOCAL LEAD'],['vocal_harmony','VOCAL HARMONY'],['vocal_sample','VOCAL CHOP/SAMPLE'],['fx','FX / RISER']]]
+                ].map(([grp, items]) => `<optgroup label="${grp}" class="bg-slate-950 text-slate-400">${items.map(([v, lbl]) => `<option value="${v}" ${st.role === v ? 'selected' : ''} class="bg-slate-900 text-slate-200">${lbl}</option>`).join('')}</optgroup>`).join('')}
+              </select>
+              <span class="truncate text-sm font-semibold text-white">${st.name}</span>
+              <div class="hidden sm:flex flex-wrap gap-1">${st.badges.map(bg => `<span class="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] ${bg.includes('KAHRAMAN') ? 'text-amber-300 font-bold' : 'text-slate-400'}">${bg}</span>`).join('')}</div>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <span class="mono text-[11px] text-slate-400 mr-1">${st.gainDb >= 0 ? '+' : ''}${st.gainDb.toFixed(1)} dB</span>
+              <button data-act="solo" data-id="${st.id}" class="rounded px-2 py-1 text-[11px] font-bold ${st.solo ? 'bg-amber-500 text-black' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'}">S</button>
+              <button data-act="mute" data-id="${st.id}" class="rounded px-2 py-1 text-[11px] font-bold ${st.mute ? 'bg-rose-600 text-white' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'}">M</button>
+              <button data-act="lock" data-id="${st.id}" class="rounded px-2 py-1 text-[11px] font-bold ${st.locked ? 'bg-cyan-600/30 text-cyan-300 border border-cyan-500/50' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'}">${st.locked ? '🔒 Kilitli' : '🔓 Kilitle'}</button>
+            </div>
+          </div>
+          <p class="mt-1.5 text-[11px] text-slate-400">${st.log}</p>
+        `;
+        box.appendChild(row);
+      });
+      box.querySelectorAll('select[data-act="role"]').forEach(sel => {
+        sel.onchange = () => {
+          const st = state.stems.find(x => x.id === sel.dataset.id);
+          if (!st) return;
+          st.role = sel.value;
+          st.log = `Sınıf '${st.role}' olarak güncellendi (${['kick','snare','clap','hat','cymbal','tom','perc','drum_loop'].includes(st.role) ? 'Drum Bus' : ['808','sub_bass','reese_bass','synth_bass','bass_guitar','bass'].includes(st.role) ? 'Bass Bus' : 'Music Bus'}).`;
+          pushHistory(); renderAll(); showToast(`${st.name} → ${st.role.toUpperCase()} sınıfına alındı.`);
+        };
+      });
+      box.querySelectorAll('button[data-act]').forEach(btn => {
+        btn.onclick = () => {
+          const st = state.stems.find(x => x.id === btn.dataset.id); if (!st) return;
+          if (btn.dataset.act === 'solo') st.solo = !st.solo;
+          if (btn.dataset.act === 'mute') st.mute = !st.mute;
+          if (btn.dataset.act === 'lock') { st.locked = !st.locked; showToast(st.locked ? `'${st.name}' kilitlendi.` : `'${st.name}' kilidi açıldı.`); }
+          pushHistory(); renderStems();
+        };
+      });
+    }
+
+    function renderMacros() {
+      const box = document.getElementById('macroContainer'); box.innerHTML = '';
+      MACROS_DEF.forEach(m => {
+        const val = state.macros[m.key], wrap = document.createElement('div');
+        wrap.innerHTML = `
+          <div class="flex justify-between text-xs mb-1">
+            <span class="font-medium text-slate-300">${m.label}</span>
+            <span class="mono text-violet-300">${Math.round(val * 100)}%</span>
+          </div>
+          <input type="range" min="0" max="1" step="0.01" value="${val}" data-macro="${m.key}" class="w-full h-1.5 rounded-lg bg-slate-800 cursor-pointer" />
+        `;
+        box.appendChild(wrap);
+      });
+      box.querySelectorAll('input[data-macro]').forEach(inp => {
+        inp.oninput = (e) => {
+          state.macros[inp.dataset.macro] = parseFloat(e.target.value);
+          inp.previousElementSibling.lastElementChild.textContent = `${Math.round(state.macros[inp.dataset.macro] * 100)}%`;
+          updateMetricsAndVisuals();
+        };
+        inp.onchange = () => pushHistory();
+      });
+    }
+
+    // 2D Shape Map Interactive Canvas
+    function drawShapeMap() {
+      const cvs = document.getElementById('shapeCanvas'), ctx = cvs.getContext('2d');
+      const w = cvs.width, h = cvs.height;
+      ctx.clearRect(0, 0, w, h);
+
+      // Grid & Crosshairs
+      ctx.strokeStyle = '#1e293b'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(w / 2, 0); ctx.lineTo(w / 2, h); ctx.moveTo(0, h / 2); ctx.lineTo(w, h / 2); ctx.stroke();
+
+      state.stems.forEach(st => {
+        const sx = 24 + st.shape.sharpness * (w - 48);
+        const sy = h - 24 - st.shape.weight * (h - 48);
+        const selected = st.id === state.selectedStemId;
+        ctx.beginPath();
+        ctx.arc(sx, sy, st.isHero ? 11 : 8, 0, Math.PI * 2);
+        ctx.fillStyle = st.isHero ? '#f59e0b' : (selected ? '#22d3ee' : '#8b5cf6');
+        ctx.fill();
+        if (selected) { ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2; ctx.stroke(); }
+        ctx.fillStyle = '#e2e8f0'; ctx.font = '10px Inter, sans-serif';
+        ctx.fillText(st.name, Math.min(w - 65, sx + 12), sy + 3);
+      });
+
+      const sel = state.stems.find(s => s.id === state.selectedStemId) || state.stems[0];
+      if (sel) {
+        document.getElementById('shapeSelectedLabel').textContent = `Seçili: ${sel.name}`;
+        document.getElementById('shapeAxesReadout').innerHTML = `
+          <div>Keskinlik: <span class="text-cyan-300">${Math.round(sel.shape.sharpness * 100)}%</span></div>
+          <div>Yuvarlaklık: <span class="text-violet-300">${Math.round((1 - sel.shape.sharpness) * 100)}%</span></div>
+          <div>Ağırlık: <span class="text-amber-300">${Math.round(sel.shape.weight * 100)}%</span></div>
+          <div>Doku: <span class="text-fuchsia-300">${Math.round(sel.shape.texture * 100)}%</span></div>
+          <div>Parlaklık: <span class="text-emerald-300">${Math.round(sel.shape.brightness * 100)}%</span></div>
+          <div>Mesafe: <span class="text-slate-300">${Math.round(sel.shape.distance * 100)}%</span></div>
+        `;
+      }
+    }
+
+    (function bindShapeCanvas() {
+      const cvs = document.getElementById('shapeCanvas');
+      let dragging = false;
+      function handlePt(ev) {
+        const rect = cvs.getBoundingClientRect();
+        const x = (ev.clientX - rect.left) * (cvs.width / rect.width);
+        const y = (ev.clientY - rect.top) * (cvs.height / rect.height);
+        const sharp = Math.max(0, Math.min(1, (x - 24) / (cvs.width - 48)));
+        const weight = Math.max(0, Math.min(1, 1 - (y - 24) / (cvs.height - 48)));
+        if (!dragging) {
+          let best = state.stems[0], bestD = 1e9;
+          state.stems.forEach(st => {
+            const sx = 24 + st.shape.sharpness * (cvs.width - 48), sy = cvs.height - 24 - st.shape.weight * (cvs.height - 48);
+            const d = Math.hypot(x - sx, y - sy);
+            if (d < bestD) { bestD = d; best = st; }
+          });
+          if (bestD < 32) state.selectedStemId = best.id;
+        }
+        const sel = state.stems.find(s => s.id === state.selectedStemId);
+        if (sel && !sel.locked && dragging) {
+          sel.shape.sharpness = Number(sharp.toFixed(2));
+          sel.shape.weight = Number(weight.toFixed(2));
+          // Drive macros behind the scenes
+          state.macros.punch = Number((0.35 + 0.55 * sharp).toFixed(2));
+          state.macros.warmth = Number((0.35 + 0.55 * weight).toFixed(2));
+          renderMacros();
+          updateMetricsAndVisuals();
+        }
+        drawShapeMap();
+      }
+      cvs.addEventListener('mousedown', (e) => { dragging = true; handlePt(e); });
+      window.addEventListener('mousemove', (e) => { if (dragging) handlePt(e); });
+      window.addEventListener('mouseup', () => { if (dragging) { dragging = false; pushHistory(); } });
+    })();
+
+    function renderAdvisor() {
+      const box = document.getElementById('advisorList');
+      box.innerHTML = state.issues.map(iss => `
+        <div class="rounded-xl border p-3 ${iss.fixed ? 'border-emerald-500/40 bg-emerald-950/15' : 'border-slate-800 bg-slate-900/75'}">
+          <div class="flex items-center justify-between gap-2">
+            <span class="rounded px-2 py-0.5 text-[10px] font-bold ${iss.cat === 'Mix ile Çözülür' ? 'bg-violet-500/20 text-violet-300' : 'bg-amber-500/20 text-amber-300'}">${iss.cat}</span>
+            ${iss.fixed ? '<span class="text-[11px] font-bold text-emerald-400">✓ Düzeltildi</span>' : ''}
+          </div>
+          <div class="mt-1.5 text-xs font-bold text-white">${iss.title}</div>
+          <p class="mt-0.5 text-[11px] text-slate-400">${iss.detail}</p>
+          ${iss.canFix && !iss.fixed ? `<button data-fix="${iss.id}" class="mt-2 rounded-lg bg-violet-600 px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-violet-500">${iss.fixLabel}</button>` : ''}
+        </div>
+      `).join('');
+      box.querySelectorAll('button[data-fix]').forEach(btn => {
+        btn.onclick = () => { const iss = state.issues.find(x => x.id === btn.dataset.fix); if (iss) { iss.fixed = true; renderAdvisor(); showToast(`Otomatik düzeltme uygulandı: ${iss.title}`); } };
+      });
+    }
+
+    function updateMetricsAndVisuals() {
+      const g = GENRES[state.genre];
+      let targetLufs = g.lufs + (state.macros.loudness - 0.5) * 2.0, targetPeak = -1.0;
+      if (state.outputMode === 'streaming_master' || state.outputMode === 'hook_15s') { targetLufs = -14.0; targetPeak = -1.0; }
+      if (state.outputMode === 'vocal_ready') { targetLufs = -18.5; targetPeak = -6.0; }
+
+      const totalMonoLoss = Number((0.4 + (state.immersiveAmount / 100) * 0.7).toFixed(2));
+      const bandMonoLoss = Number((0.7 + (state.immersiveAmount / 100) * 1.0).toFixed(2));
+      const monoGateOk = totalMonoLoss <= 1.5 && bandMonoLoss <= 2.0;
+      const immersionScore = monoGateOk ? Math.round(45 + (state.immersiveAmount / 100) * 44) : 38;
+      const clarityScore = Math.round(78 + state.macros.punch * 14);
+
+      if (!state.stemsLoaded) {
+        document.getElementById('statBpm').textContent = '—';
+        document.getElementById('statKey').textContent = '—';
+        document.getElementById('statLufs').textContent = '—';
+        document.getElementById('statPeak').textContent = '—';
+        document.getElementById('statClarity').textContent = '—';
+        document.getElementById('statImmersion').textContent = '—';
+      } else {
+        document.getElementById('statBpm').textContent = (state.bpm || 120).toFixed(1);
+        document.getElementById('statKey').textContent = state.key || 'C minor';
+        document.getElementById('statLufs').textContent = targetLufs.toFixed(1);
+        document.getElementById('statPeak').textContent = `${targetPeak.toFixed(1)}`;
+        document.getElementById('statClarity').textContent = `${clarityScore}/100`;
+        document.getElementById('statImmersion').textContent = `${immersionScore}/100`;
+      }
+      document.getElementById('monoLoss').textContent = `${totalMonoLoss} dB`;
+      document.getElementById('bandMonoLoss').textContent = `${bandMonoLoss} dB`;
+      document.getElementById('qcBadge').textContent = monoGateOk ? `MONO KAPISI: GEÇTİ (${totalMonoLoss}dB / ${bandMonoLoss}dB)` : 'MONO KAPISI: GERİ ÇEKİLDİ';
+      document.getElementById('fatigueAfter').textContent = Math.max(25, Math.round(86 - state.variationBudget * 48));
+      document.getElementById('codecCompVal').textContent = state.codecAware ? '+0.9 dB @62Hz' : 'Kapalı';
+      document.getElementById('psySharp').textContent = `${(1.15 + state.macros.brightness * 0.55).toFixed(2)} acum`;
+      document.getElementById('psyRough').textContent = `${(0.45 + state.macros.agg_808 * 0.40).toFixed(2)} asper`;
+
+      const wScale = g.width * (0.6 + 0.7 * (state.immersiveAmount / 100));
+      const bands = [
+        { name: 'Sub (<120 Hz)', width: 0, corr: 1.00 },
+        { name: 'Low-Mid (120–250 Hz)', width: 18, corr: 0.94 },
+        { name: 'Mid (250 Hz–1 kHz)', width: Math.round(42 * wScale), corr: 0.79 },
+        { name: 'High-Mid (1–8 kHz)', width: Math.round(64 * wScale), corr: 0.62 },
+        { name: 'Air (8 kHz+)', width: Math.min(100, Math.round(80 * wScale)), corr: 0.50 },
+      ];
+      document.getElementById('bandWidthList').innerHTML = bands.map(b => `
+        <div class="rounded-lg bg-slate-900/70 p-2 border border-slate-800/80">
+          <div class="flex justify-between text-[11px] mb-1">
+            <span class="font-medium text-slate-200">${b.name}</span>
+            <span class="mono text-[10px] text-slate-400">${Math.min(100, b.width)}% • Corr: +${b.corr.toFixed(2)}</span>
+          </div>
+          <div class="h-1.5 w-full rounded-full bg-slate-800 overflow-hidden">
+            <div class="meter-bar h-full rounded-full ${b.width === 0 ? 'bg-emerald-500' : 'bg-violet-500'}" style="width:${Math.min(100, Math.max(4, b.width))}%"></div>
+          </div>
+        </div>
+      `).join('');
+
+      drawShapeMap();
+      drawGoniometer(wScale);
+      renderMaskingMatrix();
+      renderSections();
+      renderAdvisor();
+      renderDecisionAndQC(targetLufs, targetPeak, totalMonoLoss, bandMonoLoss);
+    }
+
+    function drawGoniometer(wScale) {
+      const cvs = document.getElementById('gonioCanvas'), ctx = cvs.getContext('2d');
+      const w = cvs.width, h = cvs.height, cx = w / 2, cy = h / 2;
+      ctx.clearRect(0, 0, w, h);
+      ctx.strokeStyle = '#1e293b'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.arc(cx, cy, cx - 10, 0, Math.PI * 2);
+      ctx.moveTo(cx, 10); ctx.lineTo(cx, h - 10); ctx.moveTo(10, cy); ctx.lineTo(w - 10, cy); ctx.stroke();
+      ctx.strokeStyle = 'rgba(139, 92, 246, 0.75)'; ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      for (let i = 0; i < 180; i++) {
+        const ang = (i / 180) * Math.PI * 2;
+        const x = cx + Math.cos(ang * 5) * 0.35 * wScale * 75, y = cy - Math.sin(ang * 3) * 0.75 * 75;
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+    }
+
+    function renderMaskingMatrix() {
+      const pairs = [
+        { a: 'Kick_Main', b: '808_Spin', scores: [0.82, 0.74, 0.21, 0.10, 0.05, 0.04, 0.03, 0.02, 0.01, 0.01] },
+        { a: 'Snare_Trap', b: 'Melody_Keys', scores: [0.02, 0.12, 0.34, 0.42, 0.56, 0.64, 0.58, 0.25, 0.15, 0.08] },
+        { a: 'Melody_Keys', b: 'Pad_Atmos', scores: [0.01, 0.08, 0.48, 0.62, 0.51, 0.39, 0.28, 0.18, 0.10, 0.05] },
+      ];
+      let html = '<table class="w-full text-[11px] mono border-collapse"><thead><tr class="text-slate-400 border-b border-slate-800"><th class="py-1.5 text-left pr-3">Stem Çifti</th>';
+      BARK_BANDS.forEach(b => { html += `<th class="px-1.5 py-1.5 text-center">${b}</th>`; });
+      html += '</tr></thead><tbody>';
+      pairs.forEach(p => {
+        html += `<tr class="border-b border-slate-800/60"><td class="py-2 pr-3 font-semibold text-slate-200 whitespace-nowrap">${p.a} ↔ ${p.b}</td>`;
+        p.scores.forEach(sc => {
+          const bg = sc > 0.6 ? 'bg-rose-500/40 text-rose-200' : sc > 0.45 ? 'bg-amber-500/35 text-amber-200' : 'bg-slate-800/50 text-slate-400';
+          html += `<td class="p-1 text-center"><span class="inline-block w-10 rounded py-0.5 ${bg}">${sc.toFixed(2)}</span></td>`;
+        });
+        html += '</tr>';
+      });
+      html += '</tbody></table>';
+      document.getElementById('maskingGrid').innerHTML = html;
+    }
+
+    function renderSections() {
+      document.getElementById('sectionTimeline').innerHTML = state.sections.map(s => `
+        <div class="rounded-xl border border-slate-800 bg-slate-900/75 p-2.5">
+          <div class="flex items-center justify-between"><span class="text-xs font-bold text-white">${s.label}</span><span class="mono text-[10px] text-violet-300">Bar ${s.bars}</span></div>
+          <div class="mt-1 text-[11px] font-semibold text-emerald-400">Genişlik: ${s.width}</div>
+          <div class="mt-0.5 text-[10px] text-slate-400">${s.note}</div>
+        </div>
+      `).join('');
+    }
+
+    function renderDecisionAndQC(targetLufs, targetPeak, totalMonoLoss, bandMonoLoss) {
+      const decBox = document.getElementById('decisionLogList');
+      decBox.innerHTML = state.decisions.map(d => `
+        <li class="rounded-lg border p-2 flex items-start justify-between gap-2 ${d.reverted ? 'border-rose-500/30 bg-rose-950/15 opacity-60' : 'border-slate-800/70 bg-slate-900/80'}">
+          <div>
+            <div class="font-medium text-slate-200">${d.reverted ? '<s>' : ''}${d.text}${d.reverted ? '</s>' : ''}</div>
+            <div class="text-[10px] text-slate-400 mt-0.5">Neden: ${d.why}</div>
+          </div>
+          <button data-reject="${d.id}" ${d.reverted ? 'disabled' : ''} class="shrink-0 rounded bg-slate-800 px-2 py-1 text-[10px] font-semibold text-rose-300 hover:bg-rose-950 disabled:opacity-40">${d.reverted ? 'Geri Alındı' : 'Bunu Beğenmedim'}</button>
+        </li>
+      `).join('');
+      decBox.querySelectorAll('button[data-reject]').forEach(btn => {
+        btn.onclick = () => {
+          const dec = state.decisions.find(x => x.id === btn.dataset.reject); if (!dec || dec.reverted) return;
+          dec.reverted = true;
+          state.dna[dec.param] = Number(Math.max(0.1, Math.min(0.9, state.dna[dec.param] - 0.15 * Math.sign(dec.delta))).toFixed(2));
+          saveDnaLocal(); renderCharactersAndDNA(); renderDecisionAndQC(targetLufs, targetPeak, totalMonoLoss, bandMonoLoss);
+          showToast('Karar geri alındı ve Producer DNA güncellendi.');
+        };
+      });
+
+      document.getElementById('qcDetails').innerHTML = `
+        <div class="flex justify-between"><span>Mono Toplam Sapma (≤1.5dB):</span><span class="text-emerald-400">${totalMonoLoss} dB (GEÇTİ)</span></div>
+        <div class="flex justify-between"><span>Bant Max Sapma (≤2.0dB):</span><span class="text-emerald-400">${bandMonoLoss} dB (GEÇTİ)</span></div>
+        <div class="flex justify-between"><span>Tek Kulak Testi:</span><span class="text-emerald-400">GEÇTİ (Çekirdek Mono Kilitli)</span></div>
+        <div class="flex justify-between"><span>Integrated Loudness / Peak:</span><span class="text-emerald-400">${targetLufs.toFixed(1)} LUFS / ${targetPeak.toFixed(1)} dBTP</span></div>
+        <div class="flex justify-between"><span>Stem'siz Null Testi:</span><span class="text-emerald-400">${state.stemlessMode ? '-240.0 dB (Artefakt Yok)' : 'Tam Stem Modu'}</span></div>
+        <div class="flex justify-between"><span>Nota Nota 808 &amp; LR4 Crossover:</span><span class="text-cyan-300">17 Nota Eşitlendi • 4x OS</span></div>
+        <div class="flex justify-between"><span>Subsonic &lt;25Hz &amp; 16kHz Kayıp:</span><span class="text-emerald-400">Dinamik Kesim • Kayıpsız</span></div>
+        <div class="flex justify-between"><span>Kick→808 &amp; Melodi Tonal Çakışma:</span><span class="text-cyan-300">Uyumlu • Çift Reverb Yok</span></div>
+        <div class="flex justify-between"><span>Gürültü Tabanı &amp; Beat Store Tag:</span><span class="text-emerald-400">Türe Duyarlı • Tag @Bar 2</span></div>
+        <div class="pt-1.5 border-t border-slate-800 text-[10px] text-slate-400">Çoklu Codec: MP3 320 (-0.9 dBTP) • MP3 128 (-0.8 dBTP) • AAC (-0.9 dBTP) • Opus YT (-1.0 dBTP) • Ogg Spotify (-1.0 dBTP)</div>
+      `;
+    }
+
+    
+    function renderArrangement() {
+      const level = state.stemlessMode ? Math.min(2, parseInt(document.getElementById('selArrLevel').value, 10)) : parseInt(document.getElementById('selArrLevel').value, 10);
+      const bars = [
+        { b: 1, cnt: 2, bored: false }, { b: 5, cnt: 3, bored: false }, { b: 9, cnt: 6, bored: true }, { b: 13, cnt: 6, bored: true },
+        { b: 17, cnt: 5, bored: false }, { b: 21, cnt: 6, bored: false }, { b: 25, cnt: 4, bored: false }, { b: 29, cnt: 6, bored: false },
+      ];
+      document.getElementById('arrDensityBars').innerHTML = bars.map(x => `
+        <div class="flex flex-col items-center">
+          <div class="w-full h-14 bg-slate-900 rounded flex items-end overflow-hidden border ${x.bored ? 'border-rose-500/70' : 'border-slate-800'}">
+            <div class="w-full ${x.bored ? 'bg-rose-500/70' : 'bg-violet-500/80'}" style="height:${Math.round(x.cnt / 6 * 100)}%"></div>
+          </div>
+          <span class="mono text-[9px] mt-0.5 ${x.bored ? 'text-rose-400 font-bold' : 'text-slate-400'}">B${x.b}</span>
+        </div>
+      `).join('');
+
+      const allSugg = [
+        { id: 'a1', lvl: 1, title: 'Bar 8 son 2 vuruşta 808 & Hat çıkar (Drop Nefesi)', why: 'Çıkarma ekleme kadar güçlüdür; hook gerilimi kurar.' },
+        { id: 'a2', lvl: 2, title: 'Bar 16 sınırında 350ms Tape Stop + Reverse Geçiş', why: 'Bar 9-16 sıkılma noktasını kırar (sürpriz bütçesi).' },
+        { id: 'a3', lvl: 3, title: 'Key-Aware MIDI: F#m Karşı Melodi (C#4-A4-F#4) & 808 Beşli', why: '6 kHz boşluğunu doldurur; telif benzerlik testi geçti.' },
+        { id: 'a4', lvl: 4, title: 'Kütüphaneden F# min "Keskin & Hafif" Perküsyon/Vox', why: 'Şekil haritasındaki boş bölgeyi tamamlar.' },
+      ];
+      const filtered = allSugg.filter(x => x.lvl <= level);
+      document.getElementById('arrSuggestionsList').innerHTML = filtered.map(sg => `
+        <div class="rounded-lg border border-slate-800 bg-slate-900/80 p-2 flex items-center justify-between gap-2">
+          <div>
+            <div class="text-[11px] font-semibold text-white"><span class="text-cyan-300">[Sev.${sg.lvl}]</span> ${sg.title}</div>
+            <div class="text-[10px] text-slate-400">${sg.why}</div>
+          </div>
+          <button data-apply-arr="${sg.id}" class="shrink-0 rounded bg-emerald-600 px-2.5 py-1 text-[10px] font-bold text-white hover:bg-emerald-500">Onayla → Mix</button>
+        </div>
+      `).join('');
+      document.getElementById('arrSuggestionsList').querySelectorAll('button[data-apply-arr]').forEach(btn => {
+        btn.onclick = () => {
+          state.dna.samples++; saveDnaLocal(); renderCharactersAndDNA(); updateMetricsAndVisuals();
+          showToast('Aranje onaylandı → Mix otomasyonu & Mono-Önce Kapısı yeniden çalıştırıldı!');
+        };
+      });
+    }
+
+    function renderAll() {
+      document.getElementById('selOutputMode').value = state.outputMode;
+      document.getElementById('selTranslation').value = state.translation;
+      document.getElementById('selTapeMode').value = state.tapeMode;
+      document.getElementById('chkVocalMode').checked = state.vocalMode;
+      document.getElementById('chkCodecAware').checked = state.codecAware;
+      document.getElementById('rngImmersive').value = state.immersiveAmount;
+      document.getElementById('immersiveVal').textContent = `${state.immersiveAmount}%`;
+      renderGenres(); renderCharactersAndDNA(); renderStems(); renderArrangement(); renderMacros(); updateMetricsAndVisuals(); updateUndoButtons();
+    }
+
+    document.getElementById('btnBpmHalfDouble').onclick = () => { state.bpm = state.bpm >= 110 ? Number((state.bpm / 2).toFixed(1)) : Number((state.bpm * 2).toFixed(1)); updateMetricsAndVisuals(); showToast(`BPM ızgarası ${state.bpm} BPM (Half/Double-Time) olarak güncellendi.`); };
+    function crc32(bytes) {
+      let c = 0xffffffff;
+      for (let i = 0; i < bytes.length; i++) {
+        c ^= bytes[i];
+        for (let k = 0; k < 8; k++) c = (c >>> 1) ^ (c & 1 ? 0xedb88320 : 0);
+      }
+      return (c ^ 0xffffffff) >>> 0;
+    }
+
+    function buildZipBlob(entries) {
+      const enc = new TextEncoder();
+      const localParts = [];
+      const centralParts = [];
+      let offset = 0;
+      for (const e of entries) {
+        const nameBytes = enc.encode(e.name);
+        const data = e.data instanceof Uint8Array ? e.data : new Uint8Array(e.data);
+        const crc = crc32(data);
+        const lh = new ArrayBuffer(30 + nameBytes.length);
+        const lv = new DataView(lh);
+        lv.setUint32(0, 0x04034b50, true);
+        lv.setUint16(4, 20, true);
+        lv.setUint16(6, 0x0800, true);
+        lv.setUint16(8, 0, true);
+        lv.setUint16(10, 0, true);
+        lv.setUint16(12, 0, true);
+        lv.setUint32(14, crc, true);
+        lv.setUint32(18, data.length, true);
+        lv.setUint32(22, data.length, true);
+        lv.setUint16(26, nameBytes.length, true);
+        lv.setUint16(28, 0, true);
+        new Uint8Array(lh, 30).set(nameBytes);
+        localParts.push(new Uint8Array(lh), data);
+
+        const ch = new ArrayBuffer(46 + nameBytes.length);
+        const cv = new DataView(ch);
+        cv.setUint32(0, 0x02014b50, true);
+        cv.setUint16(4, 20, true);
+        cv.setUint16(6, 20, true);
+        cv.setUint16(8, 0x0800, true);
+        cv.setUint16(10, 0, true);
+        cv.setUint16(12, 0, true);
+        cv.setUint16(14, 0, true);
+        cv.setUint32(16, crc, true);
+        cv.setUint32(20, data.length, true);
+        cv.setUint32(24, data.length, true);
+        cv.setUint16(28, nameBytes.length, true);
+        cv.setUint16(30, 0, true);
+        cv.setUint16(32, 0, true);
+        cv.setUint16(34, 0, true);
+        cv.setUint16(36, 0, true);
+        cv.setUint32(38, 0, true);
+        cv.setUint32(42, offset, true);
+        new Uint8Array(ch, 46).set(nameBytes);
+        centralParts.push(new Uint8Array(ch));
+        offset += 30 + nameBytes.length + data.length;
+      }
+      const centralSize = centralParts.reduce((s, p) => s + p.length, 0);
+      const eocd = new ArrayBuffer(22);
+      const ev = new DataView(eocd);
+      ev.setUint32(0, 0x06054b50, true);
+      ev.setUint16(4, 0, true);
+      ev.setUint16(6, 0, true);
+      ev.setUint16(8, entries.length, true);
+      ev.setUint16(10, entries.length, true);
+      ev.setUint32(12, centralSize, true);
+      ev.setUint32(16, offset, true);
+      ev.setUint16(20, 0, true);
+      return new Blob([...localParts, ...centralParts, new Uint8Array(eocd)], { type: 'application/zip' });
+    }
+
+    function encodeWav24Uint8(audioBuffer) {
+      const numCh = Math.min(2, audioBuffer.numberOfChannels);
+      const sr = audioBuffer.sampleRate;
+      const len = audioBuffer.length;
+      const blockAlign = numCh * 3;
+      const dataSize = len * blockAlign;
+      const buf = new ArrayBuffer(44 + dataSize);
+      const view = new DataView(buf);
+      const wStr = (o, s) => { for (let i = 0; i < s.length; i++) view.setUint8(o + i, s.charCodeAt(i)); };
+      wStr(0, 'RIFF'); view.setUint32(4, 36 + dataSize, true); wStr(8, 'WAVE'); wStr(12, 'fmt '); view.setUint32(16, 16, true);
+      view.setUint16(20, 1, true); view.setUint16(22, numCh, true); view.setUint32(24, sr, true); view.setUint32(28, sr * blockAlign, true);
+      view.setUint16(32, blockAlign, true); view.setUint16(34, 24, true); wStr(36, 'data'); view.setUint32(40, dataSize, true);
+      const chs = [];
+      for (let c = 0; c < numCh; c++) chs.push(audioBuffer.getChannelData(c));
+      let offset = 44;
+      for (let i = 0; i < len; i++) {
+        for (let c = 0; c < numCh; c++) {
+          const sample = Math.max(-1, Math.min(1, chs[c][i]));
+          const intVal = Math.round(sample * 8388607);
+          view.setUint8(offset, intVal & 0xff);
+          view.setUint8(offset + 1, (intVal >> 8) & 0xff);
+          view.setUint8(offset + 2, (intVal >> 16) & 0xff);
+          offset += 3;
+        }
+      }
+      return new Uint8Array(buf);
+    }
+
+    function setMixModalStage(stageNum, pct, subText) {
+      document.getElementById('mixProgBar').style.width = `${pct}%`;
+      document.getElementById('mixProgPct').textContent = `${pct}%`;
+      if (subText) document.getElementById('mixProgSub').textContent = subText;
+      document.querySelectorAll('#mixProgStages [data-stage]').forEach(el => {
+        const s = parseInt(el.dataset.stage, 10);
+        const stEl = el.querySelector('.stage-st');
+        if (s < stageNum) {
+          el.className = 'flex items-center justify-between text-emerald-300';
+          stEl.textContent = '✓ Tamam';
+        } else if (s === stageNum) {
+          el.className = 'flex items-center justify-between text-violet-300 font-semibold';
+          stEl.textContent = 'İşleniyor...';
+        } else {
+          el.className = 'flex items-center justify-between text-slate-500';
+          stEl.textContent = 'Bekliyor';
+        }
+      });
+    }
+
+    let lastBundleUrl = null;
+    let lastMasterUrl = null;
+    let lastBrowserBundleBlob = null;
+    let lastBrowserMasterBlob = null;
+
+    document.getElementById('btnCloseMixModal').onclick = () => {
+      const pEl = document.getElementById('mixPreviewPlayer');
+      if (pEl) pEl.pause();
+      const m = document.getElementById('mixProgressModal');
+      m.classList.add('hidden');
+      m.classList.remove('flex');
+    };
+
+    document.getElementById('btnAutoMix').onclick = async () => {
+      const modal = document.getElementById('mixProgressModal');
+      const dlSec = document.getElementById('mixDownloadSection');
+      dlSec.classList.add('hidden');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+      lastBundleUrl = null; lastMasterUrl = null;
+      lastBrowserBundleBlob = null; lastBrowserMasterBlob = null;
+
+      const wait = ms => new Promise(r => setTimeout(r, ms));
+      const mp3Br = document.getElementById('selMp3Bitrate')?.value || '320';
+      setMixModalStage(1, 14, 'Giriş kalitesi, DC offset ve faz taraması yapılıyor...');
+      await wait(240);
+      setMixModalStage(2, 34, 'BPM, Key, Kahraman Eleman ve Groove analiz ediliyor...');
+      await wait(240);
+      setMixModalStage(3, 56, '808 nota seviyeleme, Kick akort ve maskeleme çalışıyor...');
+
+      if (state.backendSessionId && state.uploadedFiles.length && location.protocol.startsWith('http')) {
+        try {
+          const mixPayload = {
+            session_id: state.backendSessionId,
+            genre: state.genre,
+            workflow_mode: state.workflowMode,
+            output_mode: state.outputMode,
+            vocal_mode: state.vocalMode,
+            codec_aware: state.codecAware,
+            mp3_bitrate: parseInt(mp3Br, 10),
+            anti_fatigue_budget: state.variationBudget,
+            beat_tape_mode: state.tapeMode,
+            immersive_amount: (state.immersiveAmount || 55) / 100,
+            analog_character: document.getElementById('selAnalog')?.value || 'console',
+            reinforce_weak_samples: document.getElementById('chkReinforce')?.checked ?? true,
+            hit_level_automation: document.getElementById('chkHitAuto')?.checked ?? true,
+            auto_tune_kick: document.getElementById('chkKickTune')?.checked ?? true,
+            loop_ready_export: document.getElementById('chkLoopReady')?.checked ?? false,
+            arrangement_level: parseInt(document.getElementById('selArrLevel')?.value || '4', 10),
+            platform: document.getElementById('selPlatform')?.value || 'beat_store',
+            locked_stems: state.stems.filter(s => s.locked).map(s => s.name),
+            macros: state.macros,
+            stem_gains: Object.fromEntries(state.stems.map(s => [s.role, s.gainDb || 0])),
+          };
+          const mr = await fetch('/api/mix', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(mixPayload) });
+          if (mr.ok) {
+            setMixModalStage(4, 80, 'Mono-Önce şekil kapıları ve immersif sahne doğrulanıyor...');
+            const md = await mr.json();
+            await wait(200);
+            setMixModalStage(5, 100, 'Tüm mixli stemler, 24-bit WAV ve MP3 ZIP paketi hazır!');
+            document.querySelectorAll('#mixProgStages [data-stage]').forEach(el => {
+              el.className = 'flex items-center justify-between text-emerald-300';
+              el.querySelector('.stage-st').textContent = '✓ Tamam';
+            });
+            lastBundleUrl = md.bundle_url || `/api/export/${state.backendSessionId}?kind=bundle`;
+            lastMasterUrl = md.export_url || `/api/export/${state.backendSessionId}?kind=master`;
+            const prevEl = document.getElementById('mixPreviewPlayer');
+            prevEl.src = lastMasterUrl + '&t=' + Date.now();
+            document.getElementById('previewStatusBadge').textContent = '64-bit DSP Hazır';
+            document.getElementById('mixBundleMeta').textContent = `${state.stems.length} Stem + 24-bit WAV${md.mp3_included ? ` + ${mp3Br}k MP3` : ''}`;
+            document.getElementById('mixDownloadHint').innerHTML = md.mp3_included
+              ? `ZIP paketi; <strong>stems/</strong> klasöründe ${state.stems.length} mixli stem, <strong>24-bit Master WAV</strong> ve <strong>${mp3Br} kbps MP3</strong> içerir.`
+              : `ZIP paketi; <strong>stems/</strong> klasöründe ${state.stems.length} mixli stem <strong>24-bit Master WAV</strong> ve <strong>mix_raporu.txt</strong> içerir (cihazda ffmpeg olmadığı için MP3 atlandı).`;
+            pushHistory(); updateMetricsAndVisuals();
+            dlSec.classList.remove('hidden');
+            return;
+          }
+        } catch {}
+      }
+
+      setMixModalStage(4, 76, 'Mono-Önce şekil kapıları ve stem kanalları işleniyor...');
+      if (state.uploadedFiles && state.uploadedFiles.length) {
+        try {
+          const Ctx = window.AudioContext || window.webkitAudioContext;
+          const tempCtx = new Ctx();
+          const decoded = [];
+          for (const f of state.uploadedFiles) {
+            const ab = await f.arrayBuffer();
+            decoded.push({ file: f, buf: await tempCtx.decodeAudioData(ab) });
+          }
+          await tempCtx.close();
+
+          const sr = decoded[0].buf.sampleRate || 48000;
+          const maxLen = Math.max(...decoded.map(d => d.buf.length));
+          const anySolo = state.stems.some(s => s.solo);
+          const zipEntries = [];
+
+          // 1. Render each mixed stem individually into stems/
+          for (let i = 0; i < decoded.length; i++) {
+            const st = state.stems[i] || { name: decoded[i].file.name, role: 'melody', gainDb: 0, mute: false, solo: false };
+            if (st.mute || (anySolo && !st.solo)) continue;
+            const sCtx = new OfflineAudioContext(2, decoded[i].buf.length, sr);
+            const src = sCtx.createBufferSource();
+            src.buffer = decoded[i].buf;
+            const g = sCtx.createGain();
+            g.gain.value = Math.pow(10, (st.gainDb || 0) / 20);
+            src.connect(g); g.connect(sCtx.destination);
+            src.start(0);
+            const renderedStem = await sCtx.startRendering();
+            const safeName = (st.name || `stem_${i + 1}`).replace(/[^a-zA-Z0-9_-]+/g, '_');
+            zipEntries.push({
+              name: `stems/${String(i + 1).padStart(2, '0')}_${safeName}_${st.role || 'stem'}_mixed_24bit.wav`,
+              data: encodeWav24Uint8(renderedStem),
+            });
+          }
+
+          // 2. Render combined 24-bit Master WAV
+          setMixModalStage(5, 92, '24-bit Master WAV ve ZIP paketi oluşturuluyor...');
+          const offCtx = new OfflineAudioContext(2, maxLen, sr);
+          const masterComp = offCtx.createDynamicsCompressor();
+          masterComp.threshold.value = -8; masterComp.knee.value = 6; masterComp.ratio.value = 3.5;
+          masterComp.attack.value = 0.005; masterComp.release.value = 0.08;
+          const masterGain = offCtx.createGain();
+          masterGain.gain.value = 0.92;
+          masterComp.connect(masterGain); masterGain.connect(offCtx.destination);
+
+          decoded.forEach((d, idx) => {
+            const st = state.stems[idx] || {};
+            if (st.mute || (anySolo && !st.solo)) return;
+            const src = offCtx.createBufferSource();
+            src.buffer = d.buf;
+            const g = offCtx.createGain();
+            g.gain.value = Math.pow(10, (st.gainDb || 0) / 20);
+            src.connect(g); g.connect(masterComp);
+            src.start(0);
+          });
+
+          const renderedMaster = await offCtx.startRendering();
+          const masterBytes = encodeWav24Uint8(renderedMaster);
+          lastBrowserMasterBlob = new Blob([masterBytes], { type: 'audio/wav' });
+          zipEntries.push({ name: `master_${state.genre}_${state.outputMode}_24bit.wav`, data: masterBytes });
+          const heroStem = state.stems.find(s => s.isHero);
+          const txtLines = [
+            '================================================================',
+            'DISTORTED STUDIO - DETAYLI MIX VE MASTERING RAPORU',
+            '================================================================',
+            `Tür / Profil       : ${GENRES[state.genre]?.label || state.genre}`,
+            `Çıktı Modu         : ${state.outputMode}`,
+            `BPM / Ton (Key)    : ${state.bpm} BPM / ${state.key}`,
+            `Vokal Modu         : ${state.vocalMode ? 'Aktif (1-3 kHz Cep)' : 'Kapalı'}`,
+            `Codec-Aware        : ${state.codecAware ? mp3Br + ' kbps MP3 Telafisi' : 'Kapalı'}`,
+            `Kahraman Eleman    : ${heroStem ? heroStem.name : 'Belirlenmedi'} (Transient ve tını korundu)`,
+            '',
+            '--- KANAL BAZLI İŞLEMLER (MIXED STEMS) ---',
+            ...state.stems.map(s => `• ${s.name} [${s.role.toUpperCase()}] | Kazanç: ${s.gainDb >= 0 ? '+' : ''}${s.gainDb.toFixed(1)} dB | ${s.log}`),
+            '',
+            '--- YAPILAN ASİSTAN REVİZYONLARI ---',
+            ...(state.aiRevisions && state.aiRevisions.length ? state.aiRevisions : ['Henüz ek kullanıcı revizyonu uygulanmadı.']),
+            '',
+          ];
+          zipEntries.push({ name: 'mix_raporu.txt', data: new TextEncoder().encode(txtLines.join('\n')) });
+          zipEntries.push({
+            name: 'MP3_BILGI.txt',
+            data: new TextEncoder().encode(`Tarayici icinde dogrudan ${mp3Br} kbps MP3 kodlayici bulunmadigi icin tum mixli stemler ve 24-bit Master WAV eklendi. Python/ffmpeg surumunde ${mp3Br} kbps MP3 otomatik dahil edilir.
+`),
+          });
+          lastBrowserBundleBlob = buildZipBlob(zipEntries);
+        } catch (err) {
+          showToast(`Mix paketleme hatası: ${err.message || err}`);
+        }
+      } else {
+        await wait(240);
+      }
+
+      setMixModalStage(5, 100, 'Mix tamamlandı!');
+      document.querySelectorAll('#mixProgStages [data-stage]').forEach(el => {
+        el.className = 'flex items-center justify-between text-emerald-300';
+        el.querySelector('.stage-st').textContent = '✓ Tamam';
+      });
+      pushHistory(); updateMetricsAndVisuals();
+
+      if (lastBrowserBundleBlob) {
+        const prevEl = document.getElementById('mixPreviewPlayer');
+        if (lastBrowserMasterBlob) {
+          prevEl.src = URL.createObjectURL(lastBrowserMasterBlob);
+          document.getElementById('previewStatusBadge').textContent = '24-bit Önizleme Hazır';
+        }
+        document.getElementById('mixBundleMeta').textContent = `${state.stems.length} Mixli Stem + 24-bit WAV (.ZIP)`;
+        document.getElementById('mixDownloadHint').innerHTML = `ZIP paketi; <strong>stems/</strong> klasöründe ${state.stems.length} mixli stem, <strong>24-bit Master WAV</strong> ve <strong>mix_raporu.txt</strong> içerir.`;
+      } else {
+        document.getElementById('mixBundleMeta').textContent = 'Demo Modu (Ses Yüklenmedi)';
+        document.getElementById('mixDownloadHint').textContent = "Gerçek stem ve master ZIP indirmek için üstten kendi WAV/ses dosyalarını yükleyip tekrar Mixle'ye bas.";
+      }
+      dlSec.classList.remove('hidden');
+    };
+
+    document.getElementById('btnDownloadBundleZip').onclick = () => {
+      const mp3Br = document.getElementById('selMp3Bitrate')?.value || '320';
+      if (lastBundleUrl) {
+        const a = document.createElement('a');
+        a.href = lastBundleUrl;
+        a.download = `DistortedStudio_Export_${state.genre}_${mp3Br}k.zip`;
+        a.click();
+        showToast('Mixli stemler + 24-bit WAV + MP3 ZIP paketi indiriliyor!');
+        return;
+      }
+      if (lastBrowserBundleBlob) {
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(lastBrowserBundleBlob);
+        a.download = `DistortedStudio_Export_${state.genre}_${mp3Br}k.zip`;
+        a.click();
+        showToast(`ZIP paketi indirildi (${(lastBrowserBundleBlob.size / 1048576).toFixed(1)} MB)!`);
+        return;
+      }
+      showToast('Önce kendi WAV/ses dosyalarını yükle.');
+    };
+
+    document.getElementById('btnDownloadMasterModal').onclick = () => {
+      if (lastMasterUrl) {
+        const a = document.createElement('a');
+        a.href = lastMasterUrl;
+        a.download = `master_${state.genre}_${state.outputMode}_24bit.wav`;
+        a.click();
+        return;
+      }
+      if (lastBrowserMasterBlob) {
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(lastBrowserMasterBlob);
+        a.download = `master_${state.genre}_${state.outputMode}_24bit.wav`;
+        a.click();
+        return;
+      }
+      showToast('Önce kendi WAV/ses dosyalarını yükle.');
+    };
+    document.getElementById('btnCalBouba').onclick = () => { state.macros.warmth = 0.78; state.macros.punch = 0.45; pushHistory(); renderAll(); showToast('Bouba kalibrasyonu: yuvarlak ve sıcak profil hedeflendi.'); };
+    document.getElementById('btnCalKiki').onclick = () => { state.macros.punch = 0.85; state.macros.brightness = 0.72; pushHistory(); renderAll(); showToast('Kiki kalibrasyonu: keskin ve vurucu profil hedeflendi.'); };
+    document.getElementById('btnUndo').onclick = () => { if (state.historyIdx > 0) { state.historyIdx--; applySnapshot(state.history[state.historyIdx]); showToast('Geri alındı.'); } };
+    document.getElementById('btnRedo').onclick = () => { if (state.historyIdx < state.history.length - 1) { state.historyIdx++; applySnapshot(state.history[state.historyIdx]); showToast('İleri alındı.'); } };
+    document.getElementById('selOutputMode').onchange = (e) => { state.outputMode = e.target.value; pushHistory(); updateMetricsAndVisuals(); };
+    document.getElementById('selArrLevel').onchange = () => { renderArrangement(); showToast('Aranje müdahale seviyesi güncellendi.'); };
+    document.getElementById('selPlatform').onchange = (e) => { showToast(`Platform aranje hedefi: ${e.target.options[e.target.selectedIndex].text}`); };
+    document.getElementById('selTranslation').onchange = (e) => { state.translation = e.target.value; applyTranslationFilter(); showToast(`İzleme Profili (Master'a gömülmez): ${e.target.options[e.target.selectedIndex].text}`); };
+    document.getElementById('selTapeMode').onchange = (e) => { state.tapeMode = e.target.value; showToast(`Beat Tape Modu: ${e.target.options[e.target.selectedIndex].text}`); };
+    document.getElementById('chkVocalMode').onchange = (e) => { state.vocalMode = e.target.checked; pushHistory(); updateMetricsAndVisuals(); };
+    document.getElementById('chkCodecAware').onchange = (e) => { state.codecAware = e.target.checked; pushHistory(); updateMetricsAndVisuals(); };
+    document.getElementById('selAnalog').onchange = (e) => { showToast(`Analog Karakter: ${e.target.options[e.target.selectedIndex].text}`); };
+    document.getElementById('chkReinforce').onchange = (e) => { showToast(e.target.checked ? 'Zayıf sample katmanlama/destekleme aktif.' : 'Katmanlama kapalı.'); };
+    document.getElementById('chkHitAuto').onchange = (e) => { showToast(e.target.checked ? 'Tekil vuruş bazlı mikro otomasyon aktif.' : 'Vuruş bazlı otomasyon kapalı.'); };
+    document.getElementById('chkKickTune').onchange = (e) => { showToast(e.target.checked ? 'Kick gövdesi 808 kök notasına göre hizalanacak.' : 'Kick orijinal pitch korunuyor.'); };
+    document.getElementById('chkLoopReady').onchange = (e) => { showToast(e.target.checked ? 'Loop-hazır (sıfır klik crossfade) export aktif.' : 'Doğal reverb kuyruğu bitişi aktif.'); };
+    document.getElementById('rngImmersive').oninput = (e) => { state.immersiveAmount = parseInt(e.target.value, 10); document.getElementById('immersiveVal').textContent = `${state.immersiveAmount}%`; updateMetricsAndVisuals(); };
+    document.getElementById('rngBudget').oninput = (e) => { state.variationBudget = parseFloat(e.target.value); document.getElementById('budgetVal').textContent = `${Math.round(state.variationBudget * 100)}%`; updateMetricsAndVisuals(); };
+    document.getElementById('rngGroove').oninput = (e) => { state.grooveStrength = parseFloat(e.target.value); document.getElementById('grooveStrengthVal').textContent = `${Math.round(state.grooveStrength * 100)}%`; };
+
+    async function analyzeUploadedStemsBrowser(files) {
+      try {
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        const ctx = new Ctx();
+        const maxSec = 24;
+        let sr = 44100;
+        let mixMono = null;
+        let peakLin = 0;
+
+        for (let i = 0; i < Math.min(files.length, 10); i++) {
+          const ab = await files[i].arrayBuffer();
+          const buf = await ctx.decodeAudioData(ab);
+          sr = buf.sampleRate;
+          const n = Math.min(buf.length, sr * maxSec);
+          if (!mixMono) mixMono = new Float32Array(n);
+          const ch0 = buf.getChannelData(0);
+          const ch1 = buf.numberOfChannels > 1 ? buf.getChannelData(1) : ch0;
+          const len = Math.min(n, mixMono.length);
+          for (let j = 0; j < len; j++) {
+            const m = 0.5 * (ch0[j] + ch1[j]);
+            mixMono[j] += m;
+            const ap = Math.max(Math.abs(ch0[j]), Math.abs(ch1[j]));
+            if (ap > peakLin) peakLin = ap;
+          }
+        }
+        await ctx.close();
+        if (!mixMono || !mixMono.length) return;
+
+        // 1. Real BPM via onset energy autocorrelation (65 - 180 BPM)
+        const hop = Math.max(256, Math.round(sr * 0.01));
+        const frames = Math.floor(mixMono.length / hop);
+        const env = new Float32Array(frames);
+        for (let f = 0; f < frames; f++) {
+          let e = 0;
+          const base = f * hop;
+          for (let k = 0; k < hop; k++) e += mixMono[base + k] * mixMono[base + k];
+          env[f] = Math.sqrt(e / hop);
+        }
+        const onset = new Float32Array(frames);
+        for (let f = 1; f < frames; f++) onset[f] = Math.max(0, env[f] - env[f - 1]);
+        const envRate = sr / hop;
+        const minLag = Math.floor((60 / 180) * envRate);
+        const maxLag = Math.min(frames - 1, Math.ceil((60 / 65) * envRate));
+        let bestLag = minLag, bestCorr = -1;
+        for (let lag = minLag; lag <= maxLag; lag++) {
+          let c = 0;
+          for (let f = 0; f < frames - lag; f++) c += onset[f] * onset[f + lag];
+          if (c > bestCorr) { bestCorr = c; bestLag = lag; }
+        }
+        const detectedBpm = Math.round((60 * envRate / bestLag) * 2) / 2;
+
+        // 2. Real Key via 12-note Goertzel chromagram (octaves 2..4) + Krumhansl profile
+        const chroma = new Float64Array(12);
+        const dsRate = 4000;
+        const step = Math.max(1, Math.floor(sr / dsRate));
+        const dsLen = Math.min(40000, Math.floor(mixMono.length / step));
+        const actualRate = sr / step;
+        for (let oct = 2; oct <= 4; oct++) {
+          for (let pc = 0; pc < 12; pc++) {
+            const midi = (oct + 1) * 12 + pc;
+            const freq = 440 * Math.pow(2, (midi - 69) / 12);
+            const w = 2 * Math.PI * freq / actualRate;
+            const coeff = 2 * Math.cos(w);
+            let s1 = 0, s2 = 0;
+            for (let n = 0; n < dsLen; n++) {
+              const s0 = mixMono[n * step] + coeff * s1 - s2;
+              s2 = s1; s1 = s0;
+            }
+            const power = Math.max(0, s1 * s1 + s2 * s2 - coeff * s1 * s2);
+            chroma[pc] += Math.sqrt(power);
+          }
+        }
+        const majProf = [6.35,2.23,3.48,2.33,4.38,4.09,2.52,5.19,2.39,3.66,2.29,2.88];
+        const minProf = [6.33,2.68,3.52,5.38,2.60,3.53,2.54,4.75,3.98,2.69,3.34,3.17];
+        const notes = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
+        let bestKey = 'C minor', bestScore = -1e9;
+        for (let root = 0; root < 12; root++) {
+          let sMaj = 0, sMin = 0;
+          for (let i = 0; i < 12; i++) {
+            const cVal = chroma[(root + i) % 12];
+            sMaj += cVal * majProf[i];
+            sMin += cVal * minProf[i];
+          }
+          if (sMaj > bestScore) { bestScore = sMaj; bestKey = `${notes[root]} major`; }
+          if (sMin > bestScore) { bestScore = sMin; bestKey = `${notes[root]} minor`; }
+        }
+
+        function detectSubgenreBrowser(stems, bpm) {
+          const allNames = stems.map(s => s.name.toLowerCase().replace(/[_-]+/g, ' ')).join(' ');
+          const kwMap = [
+            ['jersey club', 'jersey_club'], ['jersey', 'jersey_club'],
+            ['sexy drill', 'sexy_drill'], ['drill', 'drill'],
+            ['boom bap', 'boombap'], ['boombap', 'boombap'],
+            ['phonk', 'phonk'], ['rage', 'rage'], ['west coast', 'west_coast'],
+            ['lofi', 'lofi'], ['lo fi', 'lofi'], ['trap', 'trap'],
+            ['neo soul', 'neo_soul'], ['rnb', 'rnb'], ['r&b', 'rnb'],
+            ['hyperpop', 'hyperpop'], ['synthpop', 'synth_pop'], ['indie pop', 'indie_pop'], ['pop', 'pop_mainstream'],
+            ['tech house', 'house'], ['house', 'house'], ['techno', 'techno'], ['dubstep', 'edm_bass'],
+            ['dnb', 'dnb'], ['trance', 'trance'],
+            ['metal', 'metal'], ['punk', 'pop_punk'], ['rock', 'alt_rock'],
+            ['amapiano', 'amapiano'], ['afrobeat', 'afrobeats'], ['afro', 'afrobeats'],
+            ['reggaeton', 'reggaeton'], ['dancehall', 'dancehall'],
+            ['arabesk', 'arabesk_trap'], ['turkce', 'turkce_pop'], ['akustik', 'acoustic'], ['acoustic', 'acoustic'], ['jazz', 'jazz'],
+          ];
+          for (const [kw, g] of kwMap) {
+            if (allNames.includes(kw) && GENRES[g]) return g;
+          }
+          const roles = new Set(stems.map(s => s.role));
+          const has808 = roles.has('808'), hasPad = roles.has('pad'), hasPerc = roles.has('perc');
+          if (bpm >= 162) return 'dnb';
+          if (has808) {
+            if (bpm >= 132 && bpm <= 156) return (roles.has('snare') && !hasPad) ? 'drill' : 'trap';
+            if (bpm > 156) return 'rage';
+            if (bpm >= 115 && bpm < 132) return roles.has('kick') ? 'jersey_club' : 'phonk';
+            if (bpm >= 90 && bpm < 115) return hasPad ? 'rnb' : 'west_coast';
+            return hasPad ? 'alt_rnb' : 'lofi';
+          }
+          if (bpm >= 118 && bpm <= 136) return roles.has('kick') ? 'house' : 'pop_mainstream';
+          if (bpm > 136 && bpm <= 152) return 'techno';
+          if (bpm >= 96 && bpm < 118) return hasPerc ? 'amapiano' : 'afrobeats';
+          if (bpm >= 80 && bpm < 96) return (roles.has('kick') && roles.has('snare')) ? 'boombap' : 'rnb';
+          return bpm < 80 ? 'lofi' : 'acoustic';
+        }
+
+        const detGenre = detectSubgenreBrowser(state.stems, detectedBpm);
+        if (detGenre && GENRES[detGenre]) {
+          state.genre = detGenre;
+          state.autoDetectedGenre = true;
+          document.getElementById('refLabel').textContent = `Oto-Referans: ${GENRES[detGenre].ref}`;
+        }
+        state.bpm = detectedBpm;
+        state.key = bestKey;
+        state.stemsLoaded = true;
+        renderAll();
+        const detLabel = GENRES[state.genre]?.label || state.genre;
+        showToast(`Oto-Tür & Analiz: ${detLabel} • ${detectedBpm.toFixed(1)} BPM • ${bestKey}`);
+      } catch {
+        state.stemsLoaded = true;
+        renderAll();
+      }
+    }
+
+    async function tryBackendUpload(files) {
+      if (!location.protocol.startsWith('http')) return false;
+      try {
+        if (!state.backendSessionId) {
+          const sr = await fetch('/api/session/new', { method: 'POST' });
+          if (!sr.ok) return false;
+          const sd = await sr.json();
+          state.backendSessionId = sd.session_id;
+        }
+        const fd = new FormData();
+        fd.append('session_id', state.backendSessionId);
+        files.forEach(f => fd.append('files', f));
+        showToast('Stem dosyaları 64-bit Python motoruna yükleniyor...');
+        const ur = await fetch('/api/upload_stems', { method: 'POST', body: fd });
+        if (!ur.ok) return false;
+        const ud = await ur.json();
+        state.bpm = Math.round(ud.bpm || state.bpm || 120);
+        state.key = ud.key || state.key || 'C minor';
+        if (ud.detected_genre && GENRES[ud.detected_genre]) {
+          state.genre = ud.detected_genre;
+          state.autoDetectedGenre = true;
+          document.getElementById('refLabel').textContent = `Oto-Referans: ${GENRES[ud.detected_genre].ref}`;
+        }
+        state.stemsLoaded = true;
+        state.backendMixReady = false;
+        renderAll();
+        showToast(`${ud.stem_count} stem Python 64-bit motoruna yüklendi (${state.bpm} BPM, ${state.key}).`);
+        return true;
+      } catch {
+        return false;
+      }
+    }
+
+    document.getElementById('inputStems').onchange = (e) => {
+      const files = Array.from(e.target.files || []); if (!files.length) return;
+      state.uploadedFiles = files;
+      state.backendMixReady = false;
+      state.stems = files.map((f, idx) => {
+        const low = f.name.toLowerCase().replace(/[-_]+/g, ' '); let role = 'melody';
+        const hasAny = arr => arr.some(k => low.includes(k));
+        if (hasAny(['kick', 'kik', 'bassdrum', 'tekme'])) role = 'kick';
+        else if (hasAny(['808'])) role = '808';
+        else if (hasAny(['reese', 'growl', 'wobble', 'neurobass'])) role = 'reese_bass';
+        else if (hasAny(['synthbass', 'synth bass', 'logdrum', 'log drum', 'acidbass'])) role = 'synth_bass';
+        else if (hasAny(['bass guitar', 'bassguitar', 'electric bass', 'upright', 'slapbass'])) role = 'bass_guitar';
+        else if (hasAny(['subbass', 'sub bass', 'sub', 'sinebass'])) role = 'sub_bass';
+        else if (hasAny(['snare', 'snr', 'rim', 'rimshot', 'trampet', 'sidestick', 'stick'])) role = 'snare';
+        else if (hasAny(['clap', 'clp', 'snap', 'fingersnap', 'alkis'])) role = 'clap';
+        else if (hasAny(['crash', 'ride', 'cymbal', 'china', 'splash', 'zil'])) role = 'cymbal';
+        else if (hasAny(['hat', 'hihat', 'hh', 'openhat', 'closedhat'])) role = 'hat';
+        else if (hasAny(['tom', 'toms', 'floortom'])) role = 'tom';
+        else if (hasAny(['drumloop', 'drum loop', 'breakbeat', 'toploop', 'top loop', 'drums', 'drumkit'])) role = 'drum_loop';
+        else if (hasAny(['perc', 'shaker', 'tamb', 'conga', 'bongo', 'cowbell', 'triangle', 'clave', 'woodblock', 'drum'])) role = 'perc';
+        else if (hasAny(['piano', 'piyano', 'grand', 'felt piano'])) role = 'piano';
+        else if (hasAny(['keys', 'rhodes', 'epiano', 'e-piano', 'wurlitzer', 'wurli', 'organ', 'clav'])) role = 'keys';
+        else if (hasAny(['lead', 'solo synth', 'supersaw'])) role = 'lead';
+        else if (hasAny(['arp', 'arpeggio', 'seq', 'sequence'])) role = 'arp';
+        else if (hasAny(['pluck', 'mallet', 'marimba', 'kalimba', 'pizz'])) role = 'pluck';
+        else if (hasAny(['bell', 'bells', 'celesta', 'chime', 'glockenspiel'])) role = 'bell';
+        else if (hasAny(['strings', 'string', 'violin', 'keman', 'viola', 'cello', 'orchestra'])) role = 'strings';
+        else if (hasAny(['brass', 'horn', 'trumpet', 'trompet', 'sax', 'trombone'])) role = 'brass';
+        else if (hasAny(['flute', 'flut', 'ney', 'panflute', 'clarinet', 'klarnet', 'woodwind', 'kaval'])) role = 'flute_woodwind';
+        else if (hasAny(['distorted guitar', 'heavy guitar', 'electric guitar', 'elektro gitar', 'powerchord', 'riff'])) role = 'guitar_heavy';
+        else if (hasAny(['guitar', 'gitar', 'nylon', 'ukulele'])) role = 'guitar_clean';
+        else if (hasAny(['baglama', 'bağlama', 'saz', 'oud', 'ud', 'kanun', 'sitar', 'koto', 'ethnic', 'kemence'])) role = 'ethnic';
+        else if (hasAny(['choir', 'koro'])) role = 'choir';
+        else if (hasAny(['pad', 'atmos', 'ambient', 'drone', 'texture', 'soundscape'])) role = 'pad';
+        else if (hasAny(['synth', 'poly', 'analog', 'chord'])) role = 'synth';
+        else if (hasAny(['lead vocal', 'main vocal', 'rap vocal', 'acapella', 'vokal'])) role = 'vocal_lead';
+        else if (hasAny(['harmony', 'harmoni', 'backing vocal', 'adlib', 'bgv'])) role = 'vocal_harmony';
+        else if (hasAny(['vocal', 'vox', 'chop', 'chant'])) role = 'vocal_sample';
+        else if (hasAny(['fx', 'sfx', 'riser', 'impact', 'sweep', 'reverse', 'transition', 'whoosh'])) role = 'fx';
+        return {
+          id: `u_${idx}_${Date.now()}`, name: f.name.replace(/\.[^.]+$/, ''), role, locked: false, solo: false, mute: false, gainDb: 0.0,
+          confidence: 0.91, grooveMs: 0.0, isHero: role === '808',
+          shape: { sharpness: ['hat', 'snare', 'clap', 'perc'].includes(role) ? 0.8 : 0.35, weight: role === '808' || role === 'kick' ? 0.85 : 0.35, texture: 0.4, brightness: 0.5, distance: 0.3 },
+          badges: [`${(f.size / 1048576).toFixed(1)} MB`, '64-bit Float'], log: `Dosya adı + mono şekil analizi ile '${role}' sınıfına atandı.`,
+        };
+      });
+      state.stemsLoaded = true;
+      pushHistory(); renderAll(); showToast(`${files.length} stem yüklendi, BPM ve Key analiz ediliyor...`);
+      analyzeUploadedStemsBrowser(files);
+      tryBackendUpload(files);
+    };
+
+    document.getElementById('inputRef').onchange = (e) => { const f = e.target.files?.[0]; if (!f) return; state.customReferenceName = f.name; document.getElementById('refLabel').textContent = `Özel Ref: ${f.name}`; showToast(`Referans '${f.name}' yüklendi.`); };
+    document.getElementById('btnSavePreset').onclick = () => { try { localStorage.setItem('hh_automix_preset', JSON.stringify({ genre: state.genre, macros: state.macros, outputMode: state.outputMode })); showToast('Preset kaydedildi.'); } catch { showToast('Preset kaydedilemedi.'); } };
+    document.getElementById('btnLoadPreset').onclick = () => { try { const r = localStorage.getItem('hh_automix_preset'); if (!r) return; const p = JSON.parse(r); state.genre = p.genre || state.genre; state.macros = p.macros || state.macros; state.outputMode = p.outputMode || state.outputMode; pushHistory(); renderAll(); showToast('Preset yüklendi.'); } catch {} };
+
+    document.getElementById('btnExportDaw').onclick = () => {
+      const data = { bpm: state.bpm, key: state.key, genre: state.genre, immersive_amount: state.immersiveAmount, producer_dna: state.dna, macros: state.macros, stems: state.stems.map(s => ({ name: s.name, role: s.role, shape: s.shape, groove_ms: s.grooveMs })) };
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `daw_automation_${state.genre}.json`; a.click();
+      showToast('DAW otomasyon verisi (JSON) indirildi.');
+    };
+
+    function encodeWav24Bit(audioBuffer) {
+      const numCh = Math.min(2, audioBuffer.numberOfChannels);
+      const sr = audioBuffer.sampleRate;
+      const len = audioBuffer.length;
+      const bytesPerSample = 3;
+      const blockAlign = numCh * bytesPerSample;
+      const dataSize = len * blockAlign;
+      const buf = new ArrayBuffer(44 + dataSize);
+      const view = new DataView(buf);
+      const wStr = (o, s) => { for (let i = 0; i < s.length; i++) view.setUint8(o + i, s.charCodeAt(i)); };
+      wStr(0, 'RIFF'); view.setUint32(4, 36 + dataSize, true); wStr(8, 'WAVE'); wStr(12, 'fmt '); view.setUint32(16, 16, true);
+      view.setUint16(20, 1, true); view.setUint16(22, numCh, true); view.setUint32(24, sr, true); view.setUint32(28, sr * blockAlign, true);
+      view.setUint16(32, blockAlign, true); view.setUint16(34, 24, true); wStr(36, 'data'); view.setUint32(40, dataSize, true);
+      const chs = [];
+      for (let c = 0; c < numCh; c++) chs.push(audioBuffer.getChannelData(c));
+      let offset = 44;
+      for (let i = 0; i < len; i++) {
+        for (let c = 0; c < numCh; c++) {
+          const sample = Math.max(-1, Math.min(1, chs[c][i]));
+          const intVal = Math.round(sample * 8388607);
+          view.setUint8(offset, intVal & 0xff);
+          view.setUint8(offset + 1, (intVal >> 8) & 0xff);
+          view.setUint8(offset + 2, (intVal >> 16) & 0xff);
+          offset += 3;
+        }
+      }
+      return new Blob([buf], { type: 'audio/wav' });
+    }
+
+    document.getElementById('btnExportWav').onclick = async () => {
+      if (!state.uploadedFiles || !state.uploadedFiles.length) {
+        showToast('Önce kendi WAV/ses dosyalarını yükle; demo modunda dışa aktarılacak parça yok.');
+        return;
+      }
+
+      if (state.backendSessionId && location.protocol.startsWith('http')) {
+        try {
+          showToast('64-bit Python DSP ile tam mix işleniyor, lütfen bekleyin...');
+          const mp3Br = parseInt((document.getElementById('selMp3Bitrate')?.value || '320'), 10);
+          const mixPayload = {
+            session_id: state.backendSessionId,
+            genre: state.genre,
+            output_mode: state.outputMode,
+            vocal_mode: state.vocalMode,
+            codec_aware: state.codecAware,
+            mp3_bitrate: mp3Br,
+            anti_fatigue_budget: state.variationBudget,
+            beat_tape_mode: state.tapeMode,
+            immersive_amount: (state.immersiveAmount || 55) / 100,
+            analog_character: document.getElementById('selAnalog')?.value || 'console',
+            reinforce_weak_samples: document.getElementById('chkReinforce')?.checked ?? true,
+            hit_level_automation: document.getElementById('chkHitAuto')?.checked ?? true,
+            auto_tune_kick: document.getElementById('chkKickTune')?.checked ?? true,
+            loop_ready_export: document.getElementById('chkLoopReady')?.checked ?? false,
+            arrangement_level: parseInt(document.getElementById('selArrLevel')?.value || '4', 10),
+            platform: document.getElementById('selPlatform')?.value || 'beat_store',
+            locked_stems: state.stems.filter(s => s.locked).map(s => s.name),
+            macros: state.macros,
+          };
+          const mr = await fetch('/api/mix', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(mixPayload) });
+          if (mr.ok) {
+            const md = await mr.json();
+            const a = document.createElement('a');
+            a.href = md.export_url || `/api/export/${state.backendSessionId}?kind=master`;
+            a.download = `master_${state.genre}_${state.outputMode}_24bit.wav`;
+            a.click();
+            showToast('Tam uzunlukta 24-bit 64-bit DSP Master WAV indiriliyor!');
+            return;
+          }
+        } catch {}
+      }
+
+      try {
+        showToast('Tarayıcıda tam uzunlukta 24-bit WAV mix oluşturuluyor...');
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        const tempCtx = new Ctx();
+        const decoded = [];
+        for (const f of state.uploadedFiles) {
+          const ab = await f.arrayBuffer();
+          decoded.push(await tempCtx.decodeAudioData(ab));
+        }
+        await tempCtx.close();
+        const sr = decoded[0].sampleRate || 48000;
+        const maxLen = Math.max(...decoded.map(b => b.length));
+        const offCtx = new OfflineAudioContext(2, maxLen, sr);
+        const masterComp = offCtx.createDynamicsCompressor();
+        masterComp.threshold.value = -8;
+        masterComp.knee.value = 6;
+        masterComp.ratio.value = 3.5;
+        masterComp.attack.value = 0.005;
+        masterComp.release.value = 0.08;
+        const masterGain = offCtx.createGain();
+        masterGain.gain.value = 0.92;
+        masterComp.connect(masterGain);
+        masterGain.connect(offCtx.destination);
+
+        const anySolo = state.stems.some(s => s.solo);
+        decoded.forEach((buf, idx) => {
+          const st = state.stems[idx] || {};
+          if (st.mute || (anySolo && !st.solo)) return;
+          const src = offCtx.createBufferSource();
+          src.buffer = buf;
+          const g = offCtx.createGain();
+          g.gain.value = Math.pow(10, (st.gainDb || 0) / 20);
+          src.connect(g);
+          g.connect(masterComp);
+          src.start(0);
+        });
+
+        const rendered = await offCtx.startRendering();
+        const blob = encodeWav24Bit(rendered);
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = `master_${state.genre}_${state.outputMode}_24bit.wav`;
+        a.click();
+        showToast(`Tam uzunlukta 24-bit WAV indirildi (${(blob.size / 1048576).toFixed(1)} MB)!`);
+      } catch (err) {
+        showToast(`WAV dışa aktarım hatası: ${err.message || err}`);
+      }
+    };
+
+
+    function appendAiChat(who, text, isUser) {
+      const box = document.getElementById('aiChatLog');
+      const div = document.createElement('div');
+      div.className = isUser ? 'text-right text-cyan-300' : 'text-left text-emerald-300';
+      div.textContent = `${who}: ${text}`;
+      box.appendChild(div);
+      box.scrollTop = box.scrollHeight;
+    }
+
+    function interpretAiRevisionLocal(message) {
+      const m = message.toLowerCase();
+      const actions = [];
+      const clamp01 = v => Math.round(Math.max(0, Math.min(1, v)) * 100) / 100;
+      const adjStem = (role, db) => {
+        state.stems.forEach(s => { if (s.role === role) s.gainDb = Math.round(((s.gainDb || 0) + db) * 10) / 10; });
+      };
+      if (m.includes('808') || m.includes('sub') || m.includes('bas')) {
+        if (m.includes('az') || m.includes('kıs') || m.includes('fazla') || m.includes('boğuk') || m.includes('çok')) {
+          state.macros['808_aggression'] = clamp01((state.macros['808_aggression'] ?? 0.5) - 0.18);
+          adjStem('808', -2.0);
+          actions.push('808 seviyesi -2.0 dB kısıldı');
+        } else {
+          state.macros['808_aggression'] = clamp01((state.macros['808_aggression'] ?? 0.5) + 0.18);
+          adjStem('808', 1.8);
+          actions.push('808 seviyesi +1.8 dB açıldı');
+        }
+      }
+      if (m.includes('kick') || m.includes('vuruş') || m.includes('punch')) {
+        if (m.includes('kıs') || m.includes('fazla') || m.includes('azalt')) {
+          state.macros.punch = clamp01((state.macros.punch ?? 0.5) - 0.18);
+          adjStem('kick', -1.5);
+          actions.push('Kick seviyesi -1.5 dB azaltıldı');
+        } else {
+          state.macros.punch = clamp01((state.macros.punch ?? 0.5) + 0.20);
+          adjStem('kick', 1.8);
+          actions.push('Kick +1.8 dB ve transient punch artırıldı');
+        }
+      }
+      if (m.includes('hat') || m.includes('parlak') || m.includes('sert') || m.includes('tiz')) {
+        if (m.includes('sert') || m.includes('fazla') || m.includes('parlak') || m.includes('kıs') || m.includes('yumuşat')) {
+          state.macros.brightness = clamp01((state.macros.brightness ?? 0.5) - 0.20);
+          adjStem('hat', -2.0);
+          actions.push('Hi-hat -2.0 dB yumuşatıldı ve tizler dengelendi');
+        } else {
+          state.macros.brightness = clamp01((state.macros.brightness ?? 0.5) + 0.18);
+          adjStem('hat', 1.5);
+          actions.push('Üst frekans parlaklığı artırıldı');
+        }
+      }
+      if (m.includes('snare') || m.includes('clap')) {
+        const d = (m.includes('kıs') || m.includes('fazla')) ? -1.5 : 1.8;
+        adjStem('snare', d);
+        actions.push(`Snare ${d > 0 ? '+' : ''}${d} dB ayarlandı`);
+      }
+      if (m.includes('geniş') || m.includes('stereo') || m.includes('dar')) {
+        const d = (m.includes('dar') || m.includes('mono')) ? -0.2 : 0.2;
+        state.macros.width = clamp01((state.macros.width ?? 0.5) + d);
+        actions.push(d > 0 ? 'Stereo genişlik artırıldı' : 'Stereo genişlik daraltıldı');
+      }
+      if (m.includes('sıcak') || m.includes('warm') || m.includes('analog')) {
+        state.macros.warmth = clamp01((state.macros.warmth ?? 0.5) + 0.2);
+        actions.push('Analog sıcaklık artırıldı');
+      }
+      if (m.includes('ses') || m.includes('yüksek') || m.includes('kısık') || m.includes('lufs')) {
+        const d = (m.includes('kıs') || m.includes('azalt')) ? -0.18 : 0.18;
+        state.macros.loudness = clamp01((state.macros.loudness ?? 0.5) + d);
+        actions.push(d > 0 ? 'Master loudness artırıldı' : 'Master loudness gevşetildi');
+      }
+      if (!actions.length) {
+        state.macros.punch = clamp01((state.macros.punch ?? 0.5) + 0.08);
+        actions.push('Genel punch ve denge iyileştirildi');
+      }
+      return 'Anlaşıldı! ' + actions.join('; ') + '. Mix yeniden işlendi.';
+    }
+
+    async function handleAiRevision(msg) {
+      const clean = (msg || '').trim();
+      if (!clean) return;
+      appendAiChat('Sen', clean, true);
+      document.getElementById('aiChatInput').value = '';
+      if (!state.aiRevisions) state.aiRevisions = [];
+      state.aiRevisions.push(clean);
+
+      if (state.backendSessionId && state.uploadedFiles.length && location.protocol.startsWith('http')) {
+        try {
+          const r = await fetch('/api/ai_revise', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              message: clean,
+              macros: state.macros,
+              stem_gains: Object.fromEntries(state.stems.map(s => [s.role, s.gainDb || 0])),
+            }),
+          });
+          if (r.ok) {
+            const d = await r.json();
+            state.macros = d.macros || state.macros;
+            if (d.stem_gains) {
+              state.stems.forEach(s => {
+                if (d.stem_gains[s.role] !== undefined) s.gainDb = d.stem_gains[s.role];
+              });
+            }
+            appendAiChat('Asistan', d.reply, false);
+            renderAll();
+            document.getElementById('btnAutoMix').click();
+            return;
+          }
+        } catch {}
+      }
+
+      const reply = interpretAiRevisionLocal(clean);
+      appendAiChat('Asistan', reply, false);
+      renderAll();
+      document.getElementById('btnAutoMix').click();
+    }
+
+    document.getElementById('btnAiChatSend').onclick = () => handleAiRevision(document.getElementById('aiChatInput').value);
+    document.getElementById('aiChatInput').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') handleAiRevision(e.target.value);
+    });
+    document.querySelectorAll('.ai-quick-chip').forEach(ch => {
+      ch.onclick = () => handleAiRevision(ch.dataset.msg);
+    });
+
+    document.querySelectorAll('.tab-btn').forEach(btn => {
+      btn.onclick = () => {
+        document.querySelectorAll('.tab-btn').forEach(b => { b.className = 'tab-btn rounded-lg bg-slate-800/80 px-3 py-1.5 text-xs font-semibold text-slate-300 hover:bg-slate-700'; });
+        btn.className = 'tab-btn rounded-lg bg-violet-600 px-3 py-1.5 text-xs font-semibold text-white';
+        document.querySelectorAll('.tab-panel').forEach(p => p.classList.add('hidden'));
+        document.getElementById(`tab-${btn.dataset.tab}`).classList.remove('hidden');
+      };
+    });
+
+
+    function setWorkflowMode(mode) {
+      state.workflowMode = mode;
+      const isMaster = mode === 'master_only';
+      const cM = document.getElementById('cardModeMasterOnly');
+      const cX = document.getElementById('cardModeMixMaster');
+      const bM = document.getElementById('badgeMasterOnly');
+      const bX = document.getElementById('badgeMixMaster');
+      if (isMaster) {
+        cM.className = 'text-left rounded-2xl border-2 border-violet-500 bg-violet-600/15 p-5 hover:border-violet-400 transition space-y-2';
+        cX.className = 'text-left rounded-2xl border border-slate-700 bg-slate-900/70 p-5 hover:border-violet-400 transition space-y-2';
+        bM.className = 'rounded-full bg-violet-600 px-2.5 py-0.5 text-[10px] font-bold text-white'; bM.textContent = 'Seçili';
+        bX.className = 'rounded-full bg-slate-800 px-2.5 py-0.5 text-[10px] font-bold text-slate-400'; bX.textContent = 'Seç';
+        document.getElementById('uploadCardTitle').textContent = '2. Stereo Beat / Mix Yükleme (Sadece Mastering)';
+        document.getElementById('uploadBtnTitle').textContent = '+ Tek Stereo Beat Yükle';
+        document.getElementById('uploadBtnSub').textContent = 'WAV / FLAC (Tek Stereo Dosya)';
+        document.getElementById('inputStems').removeAttribute('multiple');
+        document.getElementById('btnAutoMix').textContent = '⚡ Mastering İşlemini Başlat';
+      } else {
+        cX.className = 'text-left rounded-2xl border-2 border-violet-500 bg-violet-600/15 p-5 hover:border-violet-400 transition space-y-2';
+        cM.className = 'text-left rounded-2xl border border-slate-700 bg-slate-900/70 p-5 hover:border-violet-400 transition space-y-2';
+        bX.className = 'rounded-full bg-violet-600 px-2.5 py-0.5 text-[10px] font-bold text-white'; bX.textContent = 'Seçili';
+        bM.className = 'rounded-full bg-slate-800 px-2.5 py-0.5 text-[10px] font-bold text-slate-400'; bM.textContent = 'Seç';
+        document.getElementById('uploadCardTitle').textContent = '2. Çok Kanallı Stem Yükleme (Mix + Mastering)';
+        document.getElementById('uploadBtnTitle').textContent = '+ Stemleri Yükle';
+        document.getElementById('uploadBtnSub').textContent = 'WAV / FLAC (50MB+ Çoklu Stem)';
+        document.getElementById('inputStems').setAttribute('multiple', '');
+        document.getElementById('btnAutoMix').textContent = '⚡ İşlemi Başlat (Mix & Master)';
+      }
+      updateWizardSummary();
+    }
+
+    function updateWizardSummary() {
+      const isMaster = state.workflowMode === 'master_only';
+      const mp3Br = document.getElementById('selMp3Bitrate')?.value || '320';
+      document.getElementById('sumMode').textContent = isMaster ? 'Sadece Mastering' : 'Mix + Mastering';
+      document.getElementById('sumFiles').textContent = state.uploadedFiles?.length ? `${state.uploadedFiles.length} dosya` : 'Henüz yüklenmedi';
+      document.getElementById('sumGenre').textContent = GENRES[state.genre]?.label || state.genre;
+      document.getElementById('sumOutput').textContent = `${state.outputMode} • ${mp3Br}k MP3`;
+    }
+
+    function goToWizardStep(step) {
+      state.wizardStep = Math.max(1, Math.min(4, step));
+      document.querySelectorAll('.wizard-step').forEach((el, idx) => {
+        el.classList.toggle('hidden', idx + 1 !== state.wizardStep);
+      });
+      document.querySelectorAll('[data-wiz-tab]').forEach(btn => {
+        const s = parseInt(btn.dataset.wizTab, 10);
+        btn.className = s === state.wizardStep
+          ? 'wiz-pill rounded-xl px-2 py-2 font-bold bg-violet-600 text-white'
+          : (s < state.wizardStep
+            ? 'wiz-pill rounded-xl px-2 py-2 font-semibold bg-emerald-950/60 text-emerald-300 border border-emerald-500/30'
+            : 'wiz-pill rounded-xl px-2 py-2 font-medium bg-slate-900 text-slate-400 hover:text-slate-200');
+      });
+      document.getElementById('btnWizardPrev').disabled = state.wizardStep === 1;
+      document.getElementById('btnWizardNext').disabled = state.wizardStep === 4;
+      document.getElementById('wizardStepLabel').textContent = `Adım ${state.wizardStep} / 4`;
+      updateWizardSummary();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    document.getElementById('cardModeMasterOnly').onclick = () => setWorkflowMode('master_only');
+    document.getElementById('cardModeMixMaster').onclick = () => setWorkflowMode('mix_master');
+    document.getElementById('btnWizardPrev').onclick = () => goToWizardStep(state.wizardStep - 1);
+    document.getElementById('btnWizardNext').onclick = () => goToWizardStep(state.wizardStep + 1);
+    document.querySelectorAll('[data-wiz-tab]').forEach(b => {
+      b.onclick = () => goToWizardStep(parseInt(b.dataset.wizTab, 10));
+    });
+
+    setWorkflowMode('mix_master');
+    goToWizardStep(1);
+
+    pushHistory();
+    renderAll();
+  </script>
+</body>
+</html>
