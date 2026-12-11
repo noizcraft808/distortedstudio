@@ -89,6 +89,111 @@ os.makedirs(WORK_DIR, exist_ok=True)
 SESSIONS: Dict[str, Dict[str, object]] = {}
 DNA = ProducerDNA(DNA_FILE)
 
+import urllib.request
+import tempfile
+
+def _load_local_version_meta():
+    vpath = os.path.join(BASE_DIR, "version.json")
+    default = {
+        "engine_version": "1.0.0",
+        "ui_version": "1.0.0",
+        "manifest_url": "https://raw.githubusercontent.com/noizcraft808/distortedstudio/main/version.json",
+        "ui_url": "https://raw.githubusercontent.com/noizcraft808/distortedstudio/main/templates/index.html",
+        "installer_url": "https://github.com/noizcraft808/distortedstudio/releases/latest/download/DistortedStudio_Setup.exe",
+        "release_notes": "",
+    }
+    if os.path.exists(vpath):
+        try:
+            with open(vpath, "r", encoding="utf-8") as vf:
+                default.update(json.load(vf))
+        except Exception:
+            pass
+    return default
+
+_LOCAL_META = _load_local_version_meta()
+APP_VERSION = str(_LOCAL_META.get("engine_version", "1.0.0"))
+UI_CACHE_DIR = os.path.join(APP_DATA_DIR, "ui_cache")
+CACHED_HTML = os.path.join(UI_CACHE_DIR, "index.html")
+UI_VER_FILE = os.path.join(UI_CACHE_DIR, "ui_version.txt")
+
+UPDATE_STATE = {
+    "checked": False,
+    "engine_version": APP_VERSION,
+    "ui_version": str(_LOCAL_META.get("ui_version", APP_VERSION)),
+    "latest_engine_version": APP_VERSION,
+    "latest_ui_version": str(_LOCAL_META.get("ui_version", APP_VERSION)),
+    "ui_updated": False,
+    "engine_update_available": False,
+    "installer_url": str(_LOCAL_META.get("installer_url", "")),
+    "release_notes": str(_LOCAL_META.get("release_notes", "")),
+}
+
+def _parse_ver(v: str):
+    parts = []
+    for p in str(v or "0").strip().lstrip("vV").split("."):
+        digits = "".join(ch for ch in p if ch.isdigit())
+        parts.append(int(digits) if digits else 0)
+    while len(parts) < 3:
+        parts.append(0)
+    return tuple(parts[:3])
+
+def _get_active_ui_version() -> str:
+    if os.path.exists(CACHED_HTML) and os.path.exists(UI_VER_FILE):
+        try:
+            with open(UI_VER_FILE, "r", encoding="utf-8") as f:
+                cached_v = f.read().strip()
+            if _parse_ver(cached_v) >= _parse_ver(str(_LOCAL_META.get("ui_version", APP_VERSION))):
+                return cached_v
+        except Exception:
+            pass
+    return str(_LOCAL_META.get("ui_version", APP_VERSION))
+
+def check_cloud_updates() -> Dict[str, Any]:
+    manifest_url = str(_LOCAL_META.get("manifest_url", "")).strip()
+    cfg_path = os.path.join(APP_DATA_DIR, "update_config.json")
+    if os.path.exists(cfg_path):
+        try:
+            with open(cfg_path, "r", encoding="utf-8") as cf:
+                manifest_url = str(json.load(cf).get("manifest_url") or manifest_url)
+        except Exception:
+            pass
+    if not manifest_url:
+        UPDATE_STATE["checked"] = True
+        return UPDATE_STATE
+    try:
+        req = urllib.request.Request(manifest_url, headers={"User-Agent": "DistortedStudio/1.0"})
+        with urllib.request.urlopen(req, timeout=4.0) as resp:
+            remote = json.loads(resp.read().decode("utf-8"))
+        remote_ui_v = str(remote.get("ui_version", "")).strip()
+        remote_eng_v = str(remote.get("engine_version", "")).strip()
+        ui_url = str(remote.get("ui_url") or _LOCAL_META.get("ui_url") or "").strip()
+        cur_ui_v = _get_active_ui_version()
+        if remote_ui_v and ui_url and _parse_ver(remote_ui_v) > _parse_ver(cur_ui_v):
+            ui_req = urllib.request.Request(ui_url, headers={"User-Agent": "DistortedStudio/1.0"})
+            with urllib.request.urlopen(ui_req, timeout=8.0) as uresp:
+                html_text = uresp.read().decode("utf-8")
+            if "Distorted Studio" in html_text and "<html" in html_text.lower():
+                os.makedirs(UI_CACHE_DIR, exist_ok=True)
+                with open(CACHED_HTML, "w", encoding="utf-8") as hf:
+                    hf.write(html_text)
+                with open(UI_VER_FILE, "w", encoding="utf-8") as vf:
+                    vf.write(remote_ui_v)
+                UPDATE_STATE["ui_version"] = remote_ui_v
+                UPDATE_STATE["latest_ui_version"] = remote_ui_v
+                UPDATE_STATE["ui_updated"] = True
+        if remote_eng_v and _parse_ver(remote_eng_v) > _parse_ver(APP_VERSION):
+            UPDATE_STATE["latest_engine_version"] = remote_eng_v
+            UPDATE_STATE["engine_update_available"] = True
+            if remote.get("installer_url"):
+                UPDATE_STATE["installer_url"] = str(remote["installer_url"])
+            if remote.get("release_notes"):
+                UPDATE_STATE["release_notes"] = str(remote["release_notes"])
+    except Exception:
+        pass
+    UPDATE_STATE["checked"] = True
+    return UPDATE_STATE
+
+
 
 @dataclass
 class MixRequest:
@@ -582,8 +687,13 @@ class AutoMixHandler(BaseHTTPRequestHandler):
                         break
                     self.wfile.write(chunk)
             return
+        if path == "/api/update_status":
+            self._send_json(UPDATE_STATE)
+            return
         if path == "/" or path == "/index.html":
             html_path = os.path.join(BASE_DIR, "templates", "index.html")
+            if os.path.exists(CACHED_HTML) and _parse_ver(_get_active_ui_version()) >= _parse_ver(str(_LOCAL_META.get("ui_version", APP_VERSION))):
+                html_path = CACHED_HTML
             if os.path.exists(html_path):
                 with open(html_path, "r", encoding="utf-8") as f:
                     self._send_html(f.read())
@@ -595,6 +705,25 @@ class AutoMixHandler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         path = urllib.parse.urlparse(self.path).path
         try:
+            if path == "/api/check_updates":
+                self._send_json(check_cloud_updates())
+                return
+
+            if path == "/api/install_update":
+                url = str(UPDATE_STATE.get("installer_url") or "").strip()
+                if not url:
+                    self._send_json({"detail": "Kurulum adresi bulunamadi."}, status=400)
+                    return
+                dest_exe = os.path.join(tempfile.gettempdir(), "DistortedStudio_Setup.exe")
+                req = urllib.request.Request(url, headers={"User-Agent": "DistortedStudio/1.0"})
+                with urllib.request.urlopen(req, timeout=60.0) as resp, open(dest_exe, "wb") as out_f:
+                    shutil.copyfileobj(resp, out_f)
+                if os.name == "nt":
+                    subprocess.Popen([dest_exe, "/SILENT"], close_fds=True)
+                self._send_json({"status": "installing", "path": dest_exe})
+                threading.Timer(0.6, lambda: os._exit(0)).start()
+                return
+
             if path == "/api/session/new":
                 sid = uuid.uuid4().hex[:12]
                 _get_session(sid)

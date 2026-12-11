@@ -95,6 +95,7 @@ def _open_app_window(url: str) -> None:
 
 def main() -> None:
     _first_run_setup()
+    threading.Thread(target=pydroid_app.check_cloud_updates, daemon=True).start()
     port = _find_free_port(8000)
     server = ThreadingHTTPServer(("127.0.0.1", port), pydroid_app.AutoMixHandler)
     url = f"http://127.0.0.1:{port}"
