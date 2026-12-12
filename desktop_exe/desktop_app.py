@@ -6,17 +6,54 @@ otomatik yapar ve Distorted Studio Studio penceresini acar.
 
 from __future__ import annotations
 
+import base64
+import certifi
+import cryptography
+import dataclasses
+import datetime
+import email
+import email.parser
+import email.policy
+import hashlib
+import hmac
+import http
+import http.server
+import imageio_ffmpeg
+import io
 import json
+import math
 import os
+import platform
+import re
+import scipy
+import scipy.ndimage
 import shutil
 import socket
+import ssl
+import struct
 import subprocess
 import sys
+import tempfile
 import threading
+import time
+import typing
+import urllib
+import urllib.error
+import urllib.parse
+import urllib.request
+import uuid
+import wave
 import webbrowser
+import zipfile
 from http.server import ThreadingHTTPServer
 
+try:
+    import winreg
+except ImportError:
+    winreg = None  # type: ignore
+
 import numpy as np
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 
 _THIS_DIR = os.path.dirname(os.path.abspath(__file__))
 if hasattr(sys, "_MEIPASS"):
@@ -57,7 +94,6 @@ def _first_run_setup() -> None:
     ffmpeg_ok = bool(shutil.which("ffmpeg"))
     if not ffmpeg_ok:
         try:
-            import imageio_ffmpeg
             ffmpeg_ok = bool(imageio_ffmpeg.get_ffmpeg_exe())
         except Exception:
             ffmpeg_ok = False

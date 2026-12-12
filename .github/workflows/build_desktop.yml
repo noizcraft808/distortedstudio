@@ -17,7 +17,7 @@ jobs:
       - name: Install dependencies & Cython
         run: |
           python -m pip install --upgrade pip setuptools wheel
-          pip install numpy scipy imageio-ffmpeg pywebview cryptography pillow cython pyinstaller
+          pip install numpy scipy imageio-ffmpeg pywebview cryptography pillow cython pyinstaller certifi
       - name: Compile Core Modules to C++ Native (.pyd) with Cython
         run: python desktop_exe/build_cython.py
       - name: Package Standalone Bundle
@@ -28,9 +28,24 @@ jobs:
             --paths "mobile_pydroid" `
             --hidden-import mobile_pydroid.pydroid_app `
             --hidden-import pydroid_app `
+            --hidden-import wave `
+            --hidden-import zipfile `
+            --hidden-import hmac `
+            --hidden-import uuid `
+            --hidden-import http.server `
+            --hidden-import email.parser `
+            --hidden-import email.policy `
+            --hidden-import urllib.request `
+            --hidden-import urllib.parse `
+            --hidden-import urllib.error `
+            --hidden-import ssl `
+            --hidden-import winreg `
             --collect-submodules dsp `
+            --collect-all scipy `
+            --collect-all certifi `
             --collect-all cryptography `
             --collect-all imageio_ffmpeg `
+            --collect-all webview `
             --add-data "templates;templates" `
             --add-data "version.json;." `
             --add-data "auth_config.json;." `
@@ -84,7 +99,7 @@ jobs:
       - name: Install dependencies & Cython
         run: |
           python3 -m pip install --upgrade pip setuptools wheel
-          python3 -m pip install numpy scipy imageio-ffmpeg pywebview cryptography pillow cython pyinstaller
+          python3 -m pip install numpy scipy imageio-ffmpeg pywebview cryptography pillow cython pyinstaller certifi
       - name: Compile Core Modules to C++ Native (.so) with Cython
         run: python3 desktop_exe/build_cython.py
       - name: Generate macOS .icns icon
@@ -108,9 +123,23 @@ jobs:
             --paths "mobile_pydroid" \
             --hidden-import mobile_pydroid.pydroid_app \
             --hidden-import pydroid_app \
+            --hidden-import wave \
+            --hidden-import zipfile \
+            --hidden-import hmac \
+            --hidden-import uuid \
+            --hidden-import http.server \
+            --hidden-import email.parser \
+            --hidden-import email.policy \
+            --hidden-import urllib.request \
+            --hidden-import urllib.parse \
+            --hidden-import urllib.error \
+            --hidden-import ssl \
             --collect-submodules dsp \
+            --collect-all scipy \
+            --collect-all certifi \
             --collect-all cryptography \
             --collect-all imageio_ffmpeg \
+            --collect-all webview \
             --add-data "templates:templates" \
             --add-data "version.json:." \
             --add-data "auth_config.json:." \
