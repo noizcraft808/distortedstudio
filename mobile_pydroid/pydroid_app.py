@@ -22,7 +22,16 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import sys
 _THIS_DIR = os.path.dirname(os.path.abspath(__file__))
-_ROOT_DIR = getattr(sys, "_MEIPASS", os.path.abspath(os.path.join(_THIS_DIR, "..")))
+if hasattr(sys, "_MEIPASS"):
+    _ROOT_DIR = sys._MEIPASS
+elif os.path.exists(os.path.join(_THIS_DIR, "templates")):
+    _ROOT_DIR = _THIS_DIR
+elif os.path.exists(os.path.join(os.path.dirname(sys.executable), "templates")):
+    _ROOT_DIR = os.path.dirname(sys.executable)
+elif os.path.exists(os.path.abspath(os.path.join(os.path.dirname(sys.executable), "..", "Resources", "templates"))):
+    _ROOT_DIR = os.path.abspath(os.path.join(os.path.dirname(sys.executable), "..", "Resources"))
+else:
+    _ROOT_DIR = os.path.abspath(os.path.join(_THIS_DIR, ".."))
 if _ROOT_DIR not in sys.path:
     sys.path.insert(0, _ROOT_DIR)
 

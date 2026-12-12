@@ -19,12 +19,22 @@ from http.server import ThreadingHTTPServer
 import numpy as np
 
 _THIS_DIR = os.path.dirname(os.path.abspath(__file__))
-_ROOT_DIR = getattr(sys, "_MEIPASS", os.path.abspath(os.path.join(_THIS_DIR, "..")))
+if hasattr(sys, "_MEIPASS"):
+    _ROOT_DIR = sys._MEIPASS
+elif os.path.exists(os.path.join(_THIS_DIR, "templates")):
+    _ROOT_DIR = _THIS_DIR
+elif os.path.exists(os.path.join(os.path.dirname(sys.executable), "templates")):
+    _ROOT_DIR = os.path.dirname(sys.executable)
+else:
+    _ROOT_DIR = os.path.abspath(os.path.join(_THIS_DIR, ".."))
 for _p in (_ROOT_DIR, os.path.join(_ROOT_DIR, "mobile_pydroid")):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-import pydroid_app
+try:
+    from mobile_pydroid import pydroid_app
+except ImportError:
+    import pydroid_app
 from dsp.pro_master_dsp import calibrate_loudness_2pass, multiband_glue_compress
 
 

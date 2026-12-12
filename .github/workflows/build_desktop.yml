@@ -1,4 +1,4 @@
-name: Build Distorted Studio Desktop (Nuitka C++ + Code Signing)
+name: Build Distorted Studio Desktop (Cython C++ + Code Signing)
 
 on:
   workflow_dispatch:
@@ -14,28 +14,46 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - name: Install dependencies & Nuitka
-        run: pip install numpy scipy imageio-ffmpeg pywebview cryptography pillow nuitka ordered-set zstandard
-      - name: Compile C++ Native Binary with Nuitka
+      - name: Install dependencies & Cython
+        run: python -m pip install --upgrade pip setuptools wheel && pip install numpy scipy imageio-ffmpeg pywebview cryptography pillow cython pyinstaller
+      - name: Compile Core Modules to C++ Native (.pyd) with Cython
         run: |
-          $env:PYTHONPATH = ".;mobile_pydroid"
-          python -m nuitka --standalone --assume-yes-for-downloads `
-            --windows-console-mode=disable `
-            --windows-icon-from-ico="desktop_exe/distorted_studio.ico" `
-            --output-filename="DistortedStudio.exe" `
-            --include-package=dsp `
-            --include-package=mobile_pydroid `
-            --include-module=pydroid_app `
-            --include-package=imageio_ffmpeg `
-            --include-package=cryptography `
-            --include-data-dir="templates=templates" `
-            --include-data-files="version.json=version.json" `
-            --include-data-files="auth_config.json=auth_config.json" `
-            --output-dir=nuitka_out `
+          python - << 'EOF'
+          import glob, os
+          from setuptools import setup, Extension
+          from Cython.Build import cythonize
+
+          targets = [p for p in glob.glob("dsp/*.py") if not p.endswith("__init__.py")]
+          targets.append("mobile_pydroid/pydroid_app.py")
+          exts = [Extension(p[:-3].replace("/", ".").replace("\\", "."), [p]) for p in targets]
+          setup(
+              name="distorted_core",
+              ext_modules=cythonize(exts, compiler_directives={"language_level": "3"}),
+              script_args=["build_ext", "--inplace"],
+          )
+          # Remove raw .py/.c sources so only native C++ .pyd binaries remain
+          for p in targets:
+              if os.path.exists(p):
+                  os.remove(p)
+              c_file = p[:-3] + ".c"
+              if os.path.exists(c_file):
+                  os.remove(c_file)
+          print(f"Compiled {len(targets)} core modules to native C++ .pyd")
+          EOF
+      - name: Package Standalone Bundle
+        run: |
+          pyinstaller --noconfirm --onedir --windowed --name DistortedStudio `
+            --icon "desktop_exe/distorted_studio.ico" `
+            --paths "." `
+            --paths "mobile_pydroid" `
+            --hidden-import pydroid_app `
+            --collect-submodules dsp `
+            --collect-all cryptography `
+            --collect-all imageio_ffmpeg `
+            --add-data "templates;templates" `
+            --add-data "version.json;." `
+            --add-data "auth_config.json;." `
             desktop_exe/desktop_app.py
-          New-Item -ItemType Directory -Force -Path dist | Out-Null
-          if (Test-Path "dist/DistortedStudio") { Remove-Item -Recurse -Force "dist/DistortedStudio" }
-          Move-Item "nuitka_out/desktop_app.dist" "dist/DistortedStudio"
       - name: Sign Windows Binary (Code Signing Certificate)
         env:
           WINDOWS_PFX_BASE64: ${{ secrets.WINDOWS_PFX_BASE64 }}
@@ -82,23 +100,46 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - name: Install dependencies & Nuitka
-        run: pip install numpy scipy imageio-ffmpeg pywebview cryptography pillow nuitka ordered-set
-      - name: Compile C++ Native macOS App with Nuitka
+      - name: Install dependencies & Cython
         run: |
-          PYTHONPATH=".:mobile_pydroid" python3 -m nuitka --standalone --assume-yes-for-downloads \
-            --macos-create-app-bundle \
-            --macos-app-name="DistortedStudio" \
-            --macos-app-icon="desktop_exe/distorted_studio_icon.png" \
-            --include-package=dsp \
-            --include-package=mobile_pydroid \
-            --include-module=pydroid_app \
-            --include-package=imageio_ffmpeg \
-            --include-package=cryptography \
-            --include-data-dir="templates=templates" \
-            --include-data-files="version.json=version.json" \
-            --include-data-files="auth_config.json=auth_config.json" \
-            --output-dir=dist \
+          python3 -m pip install --upgrade pip setuptools wheel
+          python3 -m pip install numpy scipy imageio-ffmpeg pywebview cryptography pillow cython pyinstaller
+      - name: Compile Core Modules to C++ Native (.so) with Cython
+        run: |
+          python3 - << 'EOF'
+          import glob, os
+          from setuptools import setup, Extension
+          from Cython.Build import cythonize
+
+          targets = [p for p in glob.glob("dsp/*.py") if not p.endswith("__init__.py")]
+          targets.append("mobile_pydroid/pydroid_app.py")
+          exts = [Extension(p[:-3].replace("/", ".").replace("\\", "."), [p]) for p in targets]
+          setup(
+              name="distorted_core",
+              ext_modules=cythonize(exts, compiler_directives={"language_level": "3"}),
+              script_args=["build_ext", "--inplace"],
+          )
+          for p in targets:
+              if os.path.exists(p):
+                  os.remove(p)
+              c_file = p[:-3] + ".c"
+              if os.path.exists(c_file):
+                  os.remove(c_file)
+          print(f"Compiled {len(targets)} core modules to native C++ .so")
+          EOF
+      - name: Package macOS .app Bundle
+        run: |
+          pyinstaller --noconfirm --onedir --windowed --name DistortedStudio \
+            --icon desktop_exe/distorted_studio_icon.png \
+            --paths "." \
+            --paths "mobile_pydroid" \
+            --hidden-import pydroid_app \
+            --collect-submodules dsp \
+            --collect-all cryptography \
+            --collect-all imageio_ffmpeg \
+            --add-data "templates:templates" \
+            --add-data "version.json:." \
+            --add-data "auth_config.json:." \
             desktop_exe/desktop_app.py
       - name: Code Sign & Notarize macOS App
         env:
