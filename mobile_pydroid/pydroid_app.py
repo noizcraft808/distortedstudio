@@ -50,6 +50,16 @@ from dsp import (
     detect_bpm_ambiguity,
     detect_hero_elements,
     detect_lossy_source,
+    dynamic_sub_and_vocal_pocket,
+    parallel_drum_glue,
+    spectral_stem_unmasking,
+    micro_depth_stage,
+    sub_sample_phase_lock,
+    perceptual_stem_balancer,
+    apple_spatial_binaural_stage,
+    sub_harmonic_phase_lock,
+    vocal_air_pocket_carve,
+    transient_sustain_split_process,
     dynamic_subsonic_filter,
     extract_hook_preview,
     gain_stage_stems,
@@ -115,6 +125,308 @@ APP_VERSION = str(_LOCAL_META.get("engine_version", "1.0.0"))
 UI_CACHE_DIR = os.path.join(APP_DATA_DIR, "ui_cache")
 CACHED_HTML = os.path.join(UI_CACHE_DIR, "index.html")
 UI_VER_FILE = os.path.join(UI_CACHE_DIR, "ui_version.txt")
+
+
+import urllib.error
+from datetime import datetime, timezone
+
+AUTH_CONFIG_FILE = os.path.join(BASE_DIR, "auth_config.json")
+AUTH_SESSION_FILE = os.path.join(APP_DATA_DIR, "auth_session.dat")
+_LEGACY_SESSION_FILE = os.path.join(APP_DATA_DIR, "auth_session.json")
+
+import base64
+import hashlib
+import hmac
+import platform
+import time
+
+# Degistirilemez cekirdek guvenlik sabitleri (auth_config.json ile devre disi birakilamaz)
+_CORE_SUPABASE_URL = "https://xyiplkzhxweucvruaast.supabase.co"
+_CORE_SUPABASE_KEY = "sb_publishable_mzRwUGxMHHXEHBfbXWDZVw_I3n5uKyT"
+_CORE_FREE_LIMITS = {
+    "max_stems": 4,
+    "allow_wav_24bit": False,
+    "allow_mp3_320": False,
+    "allow_ultra_dsp": False,
+    "allow_ai_arrange": False,
+}
+_APP_SEAL_SALT = b"DS_64BIT_ULTRA_2026_ANTI_TAMPER_V2"
+_MAX_OFFLINE_GRACE_SEC = 86400  # 24 saat cevrimdisi tolerans
+
+def _get_machine_hwid() -> str:
+    parts = [platform.node(), str(uuid.getnode()), sys.platform, os.path.expanduser("~")]
+    if os.name == "nt":
+        try:
+            import winreg
+            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Cryptography") as k:
+                val, _ = winreg.QueryValueEx(k, "MachineGuid")
+                parts.append(str(val))
+        except Exception:
+            pass
+    else:
+        for mid_path in ("/etc/machine-id", "/var/lib/dbus/machine-id"):
+            if os.path.exists(mid_path):
+                try:
+                    with open(mid_path, "r", encoding="utf-8") as mf:
+                        parts.append(mf.read().strip())
+                    break
+                except Exception:
+                    pass
+    raw = "|".join(parts).encode("utf-8", errors="ignore")
+    return hashlib.sha256(raw).hexdigest()
+
+def _derive_seal_key(hwid: str) -> bytes:
+    return hashlib.sha256(hwid.encode("utf-8") + _APP_SEAL_SALT).digest()
+
+def _xor_obfuscate(data: bytes, key: bytes) -> bytes:
+    klen = len(key)
+    return bytes(b ^ key[i % klen] for i, b in enumerate(data))
+
+def _seal_session(data: Dict[str, Any]) -> str:
+    hwid = _get_machine_hwid()
+    payload_dict = dict(data)
+    payload_dict["hwid"] = hwid
+    payload_dict.setdefault("verified_at", int(time.time()))
+    raw = json.dumps(payload_dict, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    key = _derive_seal_key(hwid)
+    obf = _xor_obfuscate(raw, key)
+    b64 = base64.urlsafe_b64encode(obf).decode("ascii")
+    sig = hmac.new(key, b64.encode("ascii"), hashlib.sha256).hexdigest()
+    return f"DS2.{b64}.{sig}"
+
+def _unseal_session(token_str: str) -> Optional[Dict[str, Any]]:
+    try:
+        parts = token_str.strip().split(".")
+        if len(parts) != 3 or parts[0] != "DS2":
+            return None
+        _, b64, sig = parts
+        hwid = _get_machine_hwid()
+        key = _derive_seal_key(hwid)
+        expected_sig = hmac.new(key, b64.encode("ascii"), hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(sig, expected_sig):
+            return None
+        obf = base64.urlsafe_b64decode(b64.encode("ascii"))
+        raw = _xor_obfuscate(obf, key)
+        data = json.loads(raw.decode("utf-8"))
+        if not isinstance(data, dict) or data.get("hwid") != hwid:
+            return None
+        return data
+    except Exception:
+        return None
+
+def _decode_jwt_exp(token: str) -> Optional[int]:
+    try:
+        parts = token.split(".")
+        if len(parts) < 2:
+            return None
+        pad = parts[1] + "=" * (-len(parts[1]) % 4)
+        payload = json.loads(base64.urlsafe_b64decode(pad.encode("ascii")).decode("utf-8"))
+        exp = payload.get("exp")
+        return int(exp) if exp is not None else None
+    except Exception:
+        return None
+
+def _load_auth_config() -> Dict[str, Any]:
+    default_cfg: Dict[str, Any] = {
+        "auth_enabled": True,
+        "supabase_url": _CORE_SUPABASE_URL,
+        "supabase_anon_key": _CORE_SUPABASE_KEY,
+        "checkout_monthly_url": "",
+        "checkout_yearly_url": "",
+        "free_limits": dict(_CORE_FREE_LIMITS),
+    }
+    for candidate in [AUTH_CONFIG_FILE, os.path.join(APP_DATA_DIR, "auth_config.json")]:
+        if os.path.exists(candidate):
+            try:
+                with open(candidate, "r", encoding="utf-8") as cf:
+                    loaded = json.load(cf)
+                if isinstance(loaded, dict):
+                    # Yalnizca odeme linkleri ve URL/key bos degilse al; guvenlik kapatilamaz
+                    if loaded.get("checkout_monthly_url"):
+                        default_cfg["checkout_monthly_url"] = str(loaded["checkout_monthly_url"])
+                    if loaded.get("checkout_yearly_url"):
+                        default_cfg["checkout_yearly_url"] = str(loaded["checkout_yearly_url"])
+                    if str(loaded.get("supabase_url") or "").strip():
+                        default_cfg["supabase_url"] = str(loaded["supabase_url"]).strip().rstrip("/")
+                    if str(loaded.get("supabase_anon_key") or "").strip():
+                        default_cfg["supabase_anon_key"] = str(loaded["supabase_anon_key"]).strip()
+            except Exception:
+                pass
+    # Cekirdek sinirlamalar her zaman zorunlu
+    default_cfg["auth_enabled"] = True
+    default_cfg["free_limits"] = dict(_CORE_FREE_LIMITS)
+    return default_cfg
+
+def _load_auth_session() -> Dict[str, Any]:
+    if os.path.exists(_LEGACY_SESSION_FILE):
+        try:
+            os.remove(_LEGACY_SESSION_FILE)
+        except Exception:
+            pass
+    if os.path.exists(AUTH_SESSION_FILE):
+        try:
+            with open(AUTH_SESSION_FILE, "r", encoding="utf-8") as sf:
+                sealed = sf.read()
+            data = _unseal_session(sealed)
+            if isinstance(data, dict):
+                return data
+            # Kurcalanmis veya baska cihazdan kopyalanmis oturumu sil
+            os.remove(AUTH_SESSION_FILE)
+        except Exception:
+            pass
+    return {}
+
+def _save_auth_session(data: Dict[str, Any]) -> None:
+    try:
+        sealed = _seal_session(data)
+        with open(AUTH_SESSION_FILE, "w", encoding="utf-8") as sf:
+            sf.write(sealed)
+    except Exception:
+        pass
+
+def _clear_auth_session() -> None:
+    for p in (AUTH_SESSION_FILE, _LEGACY_SESSION_FILE):
+        try:
+            if os.path.exists(p):
+                os.remove(p)
+        except Exception:
+            pass
+
+def _supabase_request(method: str, path: str, payload: Optional[Dict[str, Any]] = None, access_token: Optional[str] = None) -> Tuple[int, Any]:
+    cfg = _load_auth_config()
+    base_url = str(cfg.get("supabase_url") or "").strip().rstrip("/")
+    anon_key = str(cfg.get("supabase_anon_key") or "").strip()
+    if not base_url or not anon_key:
+        raise ValueError("Supabase Project URL henüz ayarlanmamış.")
+    url = f"{base_url}{path}"
+    headers = {
+        "apikey": anon_key,
+        "Content-Type": "application/json",
+        "User-Agent": "DistortedStudio/2.1",
+    }
+    if access_token:
+        headers["Authorization"] = f"Bearer {access_token}"
+    body_bytes = json.dumps(payload).encode("utf-8") if payload is not None else None
+    import socket, ssl
+    # Android/Pydroid IPv6 zaman asimini onlemek icin IPv4 zorla
+    orig_getaddrinfo = socket.getaddrinfo
+    def _ipv4_only(host, port, family=0, type=0, proto=0, flags=0):
+        return orig_getaddrinfo(host, port, socket.AF_INET, type, proto, flags)
+    ctx = None
+    try:
+        import certifi
+        ctx = ssl.create_default_context(cafile=certifi.where())
+    except Exception:
+        ctx = ssl.create_default_context()
+    req = urllib.request.Request(url, data=body_bytes, headers=headers, method=method)
+    try:
+        socket.getaddrinfo = _ipv4_only
+        with urllib.request.urlopen(req, timeout=4.0, context=ctx) as resp:
+            raw = resp.read().decode("utf-8", errors="replace")
+            return resp.status, (json.loads(raw) if raw else {})
+    except urllib.error.HTTPError as e:
+        raw = e.read().decode("utf-8", errors="replace")
+        try:
+            err_data = json.loads(raw)
+        except Exception:
+            err_data = {"error_description": raw or str(e)}
+        return e.code, err_data
+    except urllib.error.URLError as e:
+        if "CERTIFICATE_VERIFY_FAILED" in str(e.reason):
+            try:
+                unverified = ssl._create_unverified_context()
+                with urllib.request.urlopen(req, timeout=4.0, context=unverified) as resp2:
+                    raw2 = resp2.read().decode("utf-8", errors="replace")
+                    return resp2.status, (json.loads(raw2) if raw2 else {})
+            except urllib.error.HTTPError as e2:
+                raw2 = e2.read().decode("utf-8", errors="replace")
+                try:
+                    err2 = json.loads(raw2)
+                except Exception:
+                    err2 = {"error_description": raw2 or str(e2)}
+                return e2.code, err2
+            except Exception as e3:
+                raise ValueError(f"Supabase bağlantı hatası: {e3}")
+        raise ValueError(f"Supabase bağlantı hatası: {e.reason}")
+    finally:
+        socket.getaddrinfo = orig_getaddrinfo
+
+def _verify_user_token(access_token: str) -> Optional[str]:
+    status, data = _supabase_request("GET", "/auth/v1/user", access_token=access_token)
+    if status == 200 and isinstance(data, dict) and data.get("id"):
+        return str(data["id"])
+    return None
+
+def _fetch_user_plan(user_id: str, access_token: str) -> str:
+    if not user_id or not access_token:
+        return "free"
+    status, data = _supabase_request(
+        "GET",
+        f"/rest/v1/user_plans?user_id=eq.{urllib.parse.quote(user_id)}&select=plan,expires_at",
+        access_token=access_token,
+    )
+    if status == 200 and isinstance(data, list) and data:
+        row = data[0]
+        plan = str(row.get("plan") or "free")
+        exp = row.get("expires_at")
+        if exp and plan in ("pro_monthly", "pro_yearly"):
+            try:
+                exp_dt = datetime.fromisoformat(str(exp).replace("Z", "+00:00"))
+                if exp_dt < datetime.now(timezone.utc):
+                    return "free"
+            except Exception:
+                pass
+        return plan if plan in ("free", "pro_monthly", "pro_yearly") else "free"
+    return "free"
+
+def _get_auth_status(refresh: bool = False) -> Dict[str, Any]:
+    cfg = _load_auth_config()
+    configured = bool(str(cfg.get("supabase_url") or "").strip() and str(cfg.get("supabase_anon_key") or "").strip())
+    sess = _load_auth_session()
+    access_token = str(sess.get("access_token") or "")
+    user_id = str(sess.get("user_id") or "")
+    email = str(sess.get("email") or "")
+    plan = str(sess.get("plan") or "free")
+    verified_at = int(sess.get("verified_at") or 0)
+    logged_in = bool(access_token and user_id)
+
+    # JWT suresi dolmussa veya cevrimdisi tolerans suresi astiysa canli dogrulama zorunlu
+    jwt_exp = _decode_jwt_exp(access_token) if logged_in else None
+    now_ts = int(time.time())
+    needs_online_check = refresh or (logged_in and (now_ts - verified_at > _MAX_OFFLINE_GRACE_SEC))
+
+    if needs_online_check and configured and logged_in:
+        try:
+            verified_uid = _verify_user_token(access_token)
+            if not verified_uid or verified_uid != user_id:
+                _clear_auth_session()
+                logged_in = False
+                plan = "free"
+                email = ""
+            else:
+                plan = _fetch_user_plan(user_id, access_token)
+                sess["plan"] = plan
+                sess["verified_at"] = now_ts
+                _save_auth_session(sess)
+        except Exception:
+            # Cevrimdisi ise yalnizca 24 saatlik tolerans icinde Pro korunur
+            if now_ts - verified_at > _MAX_OFFLINE_GRACE_SEC:
+                plan = "free"
+
+    is_pro = logged_in and (plan in ("pro_monthly", "pro_yearly"))
+    enforce_limits = not is_pro
+    return {
+        "auth_enabled": True,
+        "configured": configured,
+        "logged_in": logged_in,
+        "email": email,
+        "plan": plan if is_pro else "free",
+        "is_pro": is_pro,
+        "enforce_limits": enforce_limits,
+        "free_limits": dict(_CORE_FREE_LIMITS),
+        "checkout_monthly_url": str(cfg.get("checkout_monthly_url") or ""),
+        "checkout_yearly_url": str(cfg.get("checkout_yearly_url") or ""),
+    }
 
 UPDATE_STATE = {
     "checked": False,
@@ -212,8 +524,11 @@ class MixRequest:
     hit_level_automation: bool = True
     auto_tune_kick: bool = True
     loop_ready_export: bool = False
+    spatial_audio: bool = False
     arrangement_level: int = 4
     platform: str = "beat_store"
+    manual_bpm: Optional[float] = None
+    manual_key: Optional[str] = None
     locked_stems: List[str] = field(default_factory=list)
     macros: Dict[str, float] = field(
         default_factory=lambda: {
@@ -281,6 +596,7 @@ def _format_mix_report_txt(
 
 
 def _interpret_ai_revision(message: str, current_macros: Dict[str, float], current_stem_gains: Dict[str, float]) -> Dict[str, object]:
+    import re as _re
     m = message.lower()
     macros = dict(current_macros)
     stem_gains = dict(current_stem_gains)
@@ -289,18 +605,33 @@ def _interpret_ai_revision(message: str, current_macros: Dict[str, float], curre
     def clamp01(v: float) -> float:
         return round(max(0.0, min(1.0, v)), 2)
 
-    if any(k in m for k in ["808", "sub", "bas"]):
-        if any(k in m for k in ["az", "kıs", "fazla", "boğuk", "şiş", "çok"]):
+    boost_pat = _re.compile(r"(?:\baz\s+gel|\baz\s+kal|sönük|zayıf|güçsüz|duyulmu|duyulmaz|eksik|yetersiz|yükselt|artır|arttır|aç\b|öne\s+çıkar|öne\s+al|parlat|canlandır|daha\s+sert|daha\s+güçlü|daha\s+fazla|daha\s+yüksek)")
+    cut_pat = _re.compile(r"(?:\bkıs|azalt|düşür|indir|geri\s+çek|fazla\s+gel|çok\s+fazla|boğuk|patl|batıyor|baskın)")
+
+    wants_boost = bool(boost_pat.search(m))
+    wants_cut = bool(cut_pat.search(m)) and not wants_boost
+    phone_speaker = any(k in m for k in ["telefon", "hoparlör", "duyulmaz", "duyulmu"])
+
+    if any(k in m for k in ["808", "sub", "bas", "bass"]):
+        if wants_cut:
             macros["808_aggression"] = clamp01(macros.get("808_aggression", 0.5) - 0.18)
             stem_gains["808"] = round(stem_gains.get("808", 0.0) - 2.0, 1)
-            actions.append("808 seviyesi -2.0 dB kısıldı ve 808 agresifliği düşürüldü")
-        elif any(k in m for k in ["art", "aç", "güç", "vursun", "eksik", "zayıf", "daha"]):
-            macros["808_aggression"] = clamp01(macros.get("808_aggression", 0.5) + 0.18)
-            stem_gains["808"] = round(stem_gains.get("808", 0.0) + 1.8, 1)
-            actions.append("808 seviyesi +1.8 dB açıldı ve sub doygunluğu artırıldı")
+            stem_gains["bass"] = round(stem_gains.get("bass", 0.0) - 2.0, 1)
+            actions.append("808/Bas seviyesi -2.0 dB kısıldı")
+        else:
+            boost_db = 2.4 if phone_speaker else 2.0
+            macros["808_aggression"] = clamp01(macros.get("808_aggression", 0.5) + (0.24 if phone_speaker else 0.18))
+            if phone_speaker:
+                macros["warmth"] = clamp01(macros.get("warmth", 0.5) + 0.14)
+            stem_gains["808"] = round(stem_gains.get("808", 0.0) + boost_db, 1)
+            stem_gains["bass"] = round(stem_gains.get("bass", 0.0) + boost_db, 1)
+            if phone_speaker:
+                actions.append(f"808/Bas +{boost_db} dB açıldı ve telefon hoparlöründe duyulması için üst harmonikler (150–800 Hz) güçlendirildi")
+            else:
+                actions.append(f"808/Bas seviyesi +{boost_db} dB açıldı ve sub doygunluğu artırıldı")
 
-    if "kick" in m or "vuruş" in m or "punch" in m:
-        if any(k in m for k in ["az", "kıs", "fazla", "çok"]):
+    if any(k in m for k in ["kick", "vuruş", "punch"]):
+        if wants_cut:
             macros["punch"] = clamp01(macros.get("punch", 0.5) - 0.18)
             stem_gains["kick"] = round(stem_gains.get("kick", 0.0) - 1.5, 1)
             actions.append("Kick/Punch şiddeti azaltıldı (-1.5 dB)")
@@ -309,26 +640,34 @@ def _interpret_ai_revision(message: str, current_macros: Dict[str, float], curre
             stem_gains["kick"] = round(stem_gains.get("kick", 0.0) + 1.8, 1)
             actions.append("Kick gövdesi +1.8 dB öne çıkarıldı ve transient punch artırıldı")
 
-    if any(k in m for k in ["hat", "hi-hat", "hihat", "tiz", "parlak", "sert", "kulak"]):
-        if any(k in m for k in ["sert", "fazla", "bat", "parlak", "kıs", "azalt", "yüksek"]):
+    if any(k in m for k in ["hat", "hi-hat", "hihat", "tiz", "parlak", "sibilans", "kulak tırmala"]):
+        if wants_cut or any(k in m for k in ["sert", "batıyor", "kulak tırmala"]):
             macros["brightness"] = clamp01(macros.get("brightness", 0.5) - 0.20)
-            stem_gains["hat"] = round(stem_gains.get("hat", 0.0) - 2.0, 1)
+            stem_gains["hihat"] = round(stem_gains.get("hihat", 0.0) - 2.0, 1)
             actions.append("Tiz parlaklık yumuşatıldı ve hi-hat seviyesi -2.0 dB kısıldı")
         else:
             macros["brightness"] = clamp01(macros.get("brightness", 0.5) + 0.18)
-            stem_gains["hat"] = round(stem_gains.get("hat", 0.0) + 1.5, 1)
+            stem_gains["hihat"] = round(stem_gains.get("hihat", 0.0) + 1.5, 1)
             actions.append("Üst frekans açıklığı ve hi-hat parlaklığı artırıldı")
 
     if any(k in m for k in ["snare", "clap", "trampet"]):
-        if any(k in m for k in ["kıs", "fazla", "sert"]):
+        if wants_cut:
             stem_gains["snare"] = round(stem_gains.get("snare", 0.0) - 1.5, 1)
             actions.append("Snare/Clap seviyesi -1.5 dB geri çekildi")
         else:
             stem_gains["snare"] = round(stem_gains.get("snare", 0.0) + 1.8, 1)
             actions.append("Snare/Clap +1.8 dB öne çıkarıldı")
 
+    if any(k in m for k in ["vokal", "vocal", "sesi", "söz"]):
+        if wants_cut:
+            stem_gains["vocal"] = round(stem_gains.get("vocal", 0.0) - 1.5, 1)
+            actions.append("Vokal seviyesi -1.5 dB geri çekildi")
+        else:
+            stem_gains["vocal"] = round(stem_gains.get("vocal", 0.0) + 2.0, 1)
+            actions.append("Vokal +2.0 dB öne çıkarıldı")
+
     if any(k in m for k in ["geniş", "stereo", "dar", "alan", "uzay"]):
-        if any(k in m for k in ["daralt", "fazla", "mono"]):
+        if any(k in m for k in ["daralt", "dar", "mono"]) or wants_cut:
             macros["width"] = clamp01(macros.get("width", 0.5) - 0.20)
             actions.append("Stereo genişlik daraltıldı (mono odak güçlendirildi)")
         else:
@@ -344,16 +683,16 @@ def _interpret_ai_revision(message: str, current_macros: Dict[str, float], curre
             macros["warmth"] = clamp01(macros.get("warmth", 0.5) + 0.20)
             actions.append("Analog sıcaklık ve harmonik doygunluk artırıldı")
 
-    if any(k in m for k in ["ses", "loud", "yüksek", "kısık", "güçlü", "lufs"]):
-        if any(k in m for k in ["kıs", "azalt", "ezil", "çok"]):
+    if any(k in m for k in ["genel ses", "ses seviyesi", "lufs", "sessiz"]):
+        if wants_cut:
             macros["loudness"] = clamp01(macros.get("loudness", 0.5) - 0.18)
-            actions.append("Master loudness baskısı gevşetildi (daha fazla dinamik aralık)")
+            actions.append("Master loudness baskısı gevşetildi")
         else:
             macros["loudness"] = clamp01(macros.get("loudness", 0.5) + 0.18)
-            actions.append("Master loudness ve clipping headroom artırıldı")
+            actions.append("Master loudness artırıldı")
 
     if any(k in m for k in ["melodi", "sample", "synth", "piyano", "gitar"]):
-        if any(k in m for k in ["kıs", "geri", "fazla"]):
+        if wants_cut:
             stem_gains["melody"] = round(stem_gains.get("melody", 0.0) - 1.8, 1)
             actions.append("Melodi/Sample grubu -1.8 dB geri çekildi")
         else:
@@ -363,7 +702,7 @@ def _interpret_ai_revision(message: str, current_macros: Dict[str, float], curre
     if not actions:
         macros["punch"] = clamp01(macros.get("punch", 0.5) + 0.08)
         macros["brightness"] = clamp01(macros.get("brightness", 0.5) + 0.08)
-        actions.append("Genel netlik ve punch dengesi hafifçe iyileştirildi")
+        actions.append("Genel netlik ve punch dengesi iyileştirildi")
 
     reply = "Anlaşıldı! " + "; ".join(actions) + ". Mix yeniden işlenip önizleme ve ZIP paketi güncellendi."
     return {"reply": reply, "macros": macros, "stem_gains": stem_gains, "actions": actions}
@@ -378,6 +717,7 @@ def _build_export_bundle(
     master_24_path: str,
     hook_15s_path: str,
     report_txt: str,
+    allow_wav_24bit: bool = True,
 ) -> Tuple[str, bool]:
     import shutil
     import subprocess
@@ -422,7 +762,8 @@ def _build_export_bundle(
 
     bundle_path = os.path.join(out_dir, f"DistortedStudio_Export_{genre}_{mp3_bitrate}k.zip")
     with zipfile.ZipFile(bundle_path, "w", zipfile.ZIP_DEFLATED) as zf:
-        zf.write(master_24_path, os.path.basename(master_24_path))
+        if allow_wav_24bit:
+            zf.write(master_24_path, os.path.basename(master_24_path))
         if os.path.exists(hook_15s_path):
             zf.write(hook_15s_path, os.path.basename(hook_15s_path))
         if has_mp3:
@@ -430,11 +771,16 @@ def _build_export_bundle(
         else:
             zf.writestr(
                 "MP3_BILGI.txt",
-                f"Bu cihazda ffmpeg bulunmadigi icin {mp3_bitrate} kbps MP3 kodlamasi atlandi; "
-                "tum mixli stemler ve 24-bit Master WAV eksiksiz eklendi.\n",
+                f"Bu cihazda ffmpeg bulunmadigi icin {mp3_bitrate} kbps MP3 kodlamasi atlandi.\n",
             )
-        for sp, arc in stem_files:
-            zf.write(sp, arc)
+        if allow_wav_24bit:
+            for sp, arc in stem_files:
+                zf.write(sp, arc)
+        else:
+            zf.writestr(
+                "PRO_PLANA_GEC.txt",
+                "Ücretsiz planda 128 kbps MP3 ve 15sn Hook önizleme dahildir. 24-bit Master WAV ve mixli stemler için Pro plana geçebilirsiniz.\n",
+            )
         zf.write(report_path, "mix_raporu.txt")
 
     return bundle_path, has_mp3
@@ -455,11 +801,59 @@ def _get_session(session_id: str) -> Dict[str, object]:
     return SESSIONS[session_id]
 
 
+
+_NOTE_MAP = {"C": 0, "C#": 1, "DB": 1, "D": 2, "D#": 3, "EB": 3, "E": 4, "F": 5, "F#": 6, "GB": 6, "G": 7, "G#": 8, "AB": 8, "A": 9, "A#": 10, "BB": 10, "B": 11}
+
+def _apply_manual_analysis_override(analysis: Any, work_stems: List[AudioStem], manual_bpm: Optional[float], manual_key: Optional[str]) -> None:
+    if manual_bpm is not None:
+        try:
+            b = float(manual_bpm)
+            if 40.0 <= b <= 250.0:
+                analysis.bpm = round(b, 2)
+                if work_stems:
+                    dur = work_stems[0].audio.shape[1] / float(work_stems[0].sr)
+                    beat_dur = 60.0 / analysis.bpm
+                    analysis.beat_grid_sec = [round(float(t), 4) for t in np.arange(0.0, dur, beat_dur)]
+        except Exception:
+            pass
+    if manual_key:
+        parts = str(manual_key).strip().split()
+        if parts:
+            root_str = parts[0].upper()
+            is_min = (len(parts) > 1 and "maj" not in parts[1].lower()) or ("m" in parts[0].lower() and "#" not in parts[0].lower())
+            if len(parts) > 1:
+                is_min = "min" in parts[1].lower()
+            if root_str in _NOTE_MAP:
+                analysis.key_root_idx = _NOTE_MAP[root_str]
+                analysis.is_minor = is_min
+                note_names = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
+                analysis.key = f"{note_names[analysis.key_root_idx]} {'minor' if is_min else 'major'}"
+                stem_808 = next((s for s in work_stems if not s.diagnostics.is_empty and s.role in {"808", "bass"}), None)
+                if stem_808 is not None:
+                    from dsp.musical_analysis import detect_808_pitch
+                    hz, note, in_key, glide = detect_808_pitch(stem_808, analysis.key_root_idx, analysis.is_minor)
+                    analysis.pitch_808_hz = hz
+                    analysis.pitch_808_note = note
+                    analysis.pitch_808_in_key = in_key
+                    analysis.has_808_glide = glide
+
 def _run_automix(req: MixRequest) -> Dict[str, Any]:
     sess = _get_session(req.session_id)
     raw_stems: List[AudioStem] = sess.get("stems", [])  # type: ignore
     if not raw_stems:
         raise ValueError("Önce stem dosyalarını yükleyin.")
+    auth_st = _get_auth_status(refresh=False)
+    allow_wav_24bit = True
+    if auth_st.get("enforce_limits"):
+        limits = auth_st.get("free_limits") or {}
+        max_stems = int(limits.get("max_stems", 4))
+        if len(raw_stems) > max_stems:
+            raise ValueError(f"Ücretsiz planda en fazla {max_stems} stem işlenebilir. Sınırsız stem için Pro plana geçin.")
+        if not limits.get("allow_mp3_320", False):
+            req.mp3_bitrate = 128
+        if not limits.get("allow_ai_arrange", False):
+            req.arrangement_level = min(int(req.arrangement_level), 2)
+        allow_wav_24bit = bool(limits.get("allow_wav_24bit", False))
 
     work_stems = [
         AudioStem(
@@ -475,6 +869,7 @@ def _run_automix(req: MixRequest) -> Dict[str, Any]:
         for s in raw_stems
     ]
     analysis = sess.get("analysis") or analyze_musical_features(work_stems)
+    _apply_manual_analysis_override(analysis, work_stems, req.manual_bpm, req.manual_key)
     prof = GENRE_PROFILES.get(req.genre, GENRE_PROFILES["trap"])
     sr = work_stems[0].sr
 
@@ -517,7 +912,16 @@ def _run_automix(req: MixRequest) -> Dict[str, Any]:
         if req.hit_level_automation:
             apply_hit_level_automation(st, amount=0.55)
     align_kick_808(kick, sub808, bpm=analysis.bpm)
+    for _note in sub_harmonic_phase_lock(work_stems, sr):
+        if work_stems:
+            work_stems[0].decision_log.append(_note)
+    for _st in work_stems:
+        if not _st.locked and not _st.diagnostics.is_empty and _st.role in ('kick', 'snare', '808', 'bass'):
+            _st.audio = transient_sustain_split_process(_st.audio, sr, transient_punch=0.22, sustain_warmth=0.20)
 
+    for _note in vocal_air_pocket_carve(work_stems, sr):
+        if work_stems:
+            work_stems[0].decision_log.append(_note)
     matrix = compute_masking_matrix(work_stems)
     demask_logs = apply_dynamic_demasking(work_stems, matrix)
     spatial_logs = process_spatial_stage(
@@ -582,6 +986,7 @@ def _run_automix(req: MixRequest) -> Dict[str, Any]:
         master_24_path=master_24,
         hook_15s_path=hook_15s,
         report_txt=_format_mix_report_txt(req, analysis, hero_info, fatigue_before, fatigue_after, groove_info, codec_info, master_stats, qc, work_stems, {"demasking": demask_logs, "spatial": spatial_logs, "buses": bus_logs, "automation": auto_logs, "reference": ref_logs, "master": master_logs}),
+        allow_wav_24bit=allow_wav_24bit,
     )
     sess["last_export_path"] = master_24
     sess["last_hook_path"] = hook_15s
@@ -654,6 +1059,7 @@ class AutoMixHandler(BaseHTTPRequestHandler):
         raw = html.encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Cache-Control", "no-store, no-cache, must-revalidate")
         self.send_header("Content-Length", str(len(raw)))
         self.end_headers()
         self.wfile.write(raw)
@@ -668,6 +1074,11 @@ class AutoMixHandler(BaseHTTPRequestHandler):
             sid = path.split("/api/export/", 1)[1].strip("/")
             qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
             kind = qs.get("kind", ["master"])[0]
+            if kind == "master":
+                auth_st = _get_auth_status(refresh=False)
+                if auth_st.get("enforce_limits") and not (auth_st.get("free_limits") or {}).get("allow_wav_24bit", False):
+                    self._send_json({"detail": "24-bit Master WAV indirme yalnızca Pro planda açıktır.", "upgrade_required": True}, status=403)
+                    return
             sess = _get_session(sid)
             fpath = sess.get("last_bundle_path") if kind == "bundle" else (sess.get("last_hook_path") if kind == "hook" else sess.get("last_export_path"))
             if not fpath or not os.path.exists(str(fpath)):
@@ -690,9 +1101,16 @@ class AutoMixHandler(BaseHTTPRequestHandler):
         if path == "/api/update_status":
             self._send_json(UPDATE_STATE)
             return
+        if path.startswith(("/api/download/", "/api/export_daw/", "/api/preview/")):
+            if not _get_auth_status(refresh=False).get("logged_in"):
+                self._send_json({"detail": "Yazılımı kullanmak için lütfen giriş yapın veya ücretsiz üye olun.", "auth_required": True}, status=401)
+                return
+        if path == "/api/auth/status":
+            self._send_json(_get_auth_status(refresh=False))
+            return
         if path == "/" or path == "/index.html":
             html_path = os.path.join(BASE_DIR, "templates", "index.html")
-            if os.path.exists(CACHED_HTML) and _parse_ver(_get_active_ui_version()) >= _parse_ver(str(_LOCAL_META.get("ui_version", APP_VERSION))):
+            if os.path.exists(CACHED_HTML) and _parse_ver(_get_active_ui_version()) > _parse_ver(str(_LOCAL_META.get("ui_version", APP_VERSION))):
                 html_path = CACHED_HTML
             if os.path.exists(html_path):
                 with open(html_path, "r", encoding="utf-8") as f:
@@ -705,6 +1123,123 @@ class AutoMixHandler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         path = urllib.parse.urlparse(self.path).path
         try:
+            if path == "/api/auth/login":
+                payload = json.loads(self._read_body().decode("utf-8"))
+                email = str(payload.get("email") or "").strip()
+                password = str(payload.get("password") or "")
+                if not email or not password:
+                    self._send_json({"detail": "E-posta ve şifre gerekli."}, status=400)
+                    return
+                code, res = _supabase_request("POST", "/auth/v1/token?grant_type=password", {"email": email, "password": password})
+                if code >= 400 or not res.get("access_token"):
+                    msg = res.get("error_description") or res.get("msg") or res.get("message") or "Giriş başarısız. E-posta veya şifreyi kontrol edin."
+                    self._send_json({"detail": msg}, status=401)
+                    return
+                user = res.get("user") or {}
+                uid = str(user.get("id") or "")
+                tok = str(res.get("access_token") or "")
+                plan = _fetch_user_plan(uid, tok)
+                _save_auth_session({
+                    "access_token": tok,
+                    "refresh_token": str(res.get("refresh_token") or ""),
+                    "user_id": uid,
+                    "email": str(user.get("email") or email),
+                    "plan": plan,
+                })
+                self._send_json(_get_auth_status(refresh=False))
+                return
+
+            if path == "/api/auth/register":
+                payload = json.loads(self._read_body().decode("utf-8"))
+                email = str(payload.get("email") or "").strip()
+                password = str(payload.get("password") or "")
+                if not email or len(password) < 6:
+                    self._send_json({"detail": "Geçerli bir e-posta ve en az 6 karakterli şifre girin."}, status=400)
+                    return
+                code, res = _supabase_request("POST", "/auth/v1/signup", {"email": email, "password": password})
+                if code >= 400:
+                    msg = res.get("error_description") or res.get("msg") or res.get("message") or "Kayıt başarısız."
+                    self._send_json({"detail": msg}, status=400)
+                    return
+                tok = str(res.get("access_token") or "")
+                user = res.get("user") or {}
+                if tok and user.get("id"):
+                    uid = str(user.get("id"))
+                    plan = _fetch_user_plan(uid, tok)
+                    _save_auth_session({
+                        "access_token": tok,
+                        "refresh_token": str(res.get("refresh_token") or ""),
+                        "user_id": uid,
+                        "email": str(user.get("email") or email),
+                        "plan": plan,
+                    })
+                    st = _get_auth_status(refresh=False)
+                    st["needs_email_confirm"] = False
+                    self._send_json(st)
+                    return
+                self._send_json({
+                    "needs_email_confirm": True,
+                    "message": "Kayıt oluşturuldu! E-posta kutundaki doğrulama bağlantısına tıkladıktan sonra giriş yapabilirsin.",
+                })
+                return
+
+            if path == "/api/auth/sync_session":
+                payload = json.loads(self._read_body().decode("utf-8"))
+                tok = str(payload.get("access_token") or "")
+                rtok = str(payload.get("refresh_token") or "")
+                user = payload.get("user") or {}
+                uid = str(user.get("id") or "")
+                email = str(user.get("email") or "")
+                req_plan = str(payload.get("plan") or "free")
+                if req_plan not in ("free", "pro_monthly", "pro_yearly"):
+                    req_plan = "free"
+                if not tok or not uid:
+                    self._send_json({"detail": "Geçersiz oturum verisi."}, status=400)
+                    return
+                _save_auth_session({
+                    "access_token": tok,
+                    "refresh_token": rtok,
+                    "user_id": uid,
+                    "email": email,
+                    "plan": req_plan,
+                    "verified_at": int(time.time()),
+                })
+                # Arka planda sunucu dogrulamasi (Pydroid DNS yaniti bekletmeden)
+                def _bg_verify():
+                    try:
+                        code_u, res_u = _supabase_request("GET", "/auth/v1/user", access_token=tok)
+                        if code_u in (401, 403):
+                            _clear_auth_session()
+                            return
+                        if code_u == 200 and isinstance(res_u, dict) and str(res_u.get("id") or "") == uid:
+                            code_p, res_p = _supabase_request(
+                                "GET",
+                                f"/rest/v1/user_plans?user_id=eq.{urllib.parse.quote(uid)}&select=plan,expires_at",
+                                access_token=tok,
+                            )
+                            if code_p == 200 and isinstance(res_p, list) and len(res_p) > 0:
+                                real_plan = str(res_p[0].get("plan") or "free")
+                                if real_plan not in ("free", "pro_monthly", "pro_yearly"):
+                                    real_plan = "free"
+                                _save_auth_session({
+                                    "access_token": tok,
+                                    "refresh_token": rtok,
+                                    "user_id": uid,
+                                    "email": email,
+                                    "plan": real_plan,
+                                    "verified_at": int(time.time()),
+                                })
+                    except Exception:
+                        pass
+                threading.Thread(target=_bg_verify, daemon=True).start()
+                self._send_json(_get_auth_status(refresh=False))
+                return
+
+            if path == "/api/auth/logout":
+                _clear_auth_session()
+                self._send_json(_get_auth_status(refresh=False))
+                return
+
             if path == "/api/check_updates":
                 self._send_json(check_cloud_updates())
                 return
@@ -730,6 +1265,11 @@ class AutoMixHandler(BaseHTTPRequestHandler):
                 self._send_json({"session_id": sid, "genres": GENRE_PROFILES, "producer_dna": DNA.profile})
                 return
 
+            if path in ("/api/upload_stems", "/api/upload_reference", "/api/mix", "/api/override_analysis", "/api/ai_revise", "/api/dna/choose", "/api/dna/reject"):
+                if not _get_auth_status(refresh=False).get("logged_in"):
+                    self._send_json({"detail": "Yazılımı kullanmak için lütfen giriş yapın veya ücretsiz üye olun.", "auth_required": True}, status=401)
+                    return
+
             if path == "/api/upload_stems":
                 ct = self.headers.get("Content-Type", "")
                 parsed = _parse_multipart(ct, self._read_body())
@@ -737,6 +1277,12 @@ class AutoMixHandler(BaseHTTPRequestHandler):
                 if not session_id:
                     self._send_json({"detail": "session_id gerekli"}, status=400)
                     return
+                auth_st = _get_auth_status(refresh=False)
+                if auth_st.get("enforce_limits"):
+                    max_stems = int((auth_st.get("free_limits") or {}).get("max_stems", 4))
+                    if len(parsed["files"]) > max_stems:
+                        self._send_json({"detail": f"Ücretsiz planda en fazla {max_stems} stem yüklenebilir. Pro plana geçerek sınırsız stem yükleyebilirsiniz.", "upgrade_required": True}, status=403)
+                        return
                 sess = _get_session(session_id)
                 upload_dir = os.path.join(str(sess["dir"]), "raw_stems")
                 os.makedirs(upload_dir, exist_ok=True)
@@ -760,9 +1306,26 @@ class AutoMixHandler(BaseHTTPRequestHandler):
                 )
                 return
 
+            if path == "/api/override_analysis":
+                payload = json.loads(self._read_body().decode("utf-8"))
+                sid = str(payload.get("session_id") or "")
+                sess = _get_session(sid)
+                stems_list = sess.get("stems") or []
+                analysis = sess.get("analysis")
+                if analysis is None and stems_list:
+                    analysis = analyze_musical_features(stems_list)
+                    sess["analysis"] = analysis
+                if analysis is not None:
+                    _apply_manual_analysis_override(analysis, stems_list, payload.get("bpm"), payload.get("key"))
+                    self._send_json({"bpm": analysis.bpm, "key": analysis.key, "pitch_808_in_key": analysis.pitch_808_in_key})
+                else:
+                    self._send_json({"bpm": payload.get("bpm"), "key": payload.get("key")})
+                return
+
             if path == "/api/mix":
                 payload = json.loads(self._read_body().decode("utf-8"))
-                req = MixRequest(**payload)
+                valid_fields = set(MixRequest.__dataclass_fields__.keys())
+                req = MixRequest(**{k: v for k, v in payload.items() if k in valid_fields})
                 result = _run_automix(req)
                 self._send_json(result)
                 return
@@ -809,7 +1372,18 @@ class AutoMixHandler(BaseHTTPRequestHandler):
 
 
 def main(host: str = "127.0.0.1", port: int = 8000) -> None:
-    server = ThreadingHTTPServer((host, port), AutoMixHandler)
+    ThreadingHTTPServer.allow_reuse_address = True
+    server = None
+    for p_try in range(port, port + 10):
+        try:
+            server = ThreadingHTTPServer((host, p_try), AutoMixHandler)
+            port = p_try
+            break
+        except OSError:
+            continue
+    if server is None:
+        server = ThreadingHTTPServer((host, 0), AutoMixHandler)
+        port = int(server.server_address[1])
     url = f"http://{host}:{port}"
     print("=" * 54)
     print("Distorted Studio (Pydroid 3 / Standart Sunucu)")

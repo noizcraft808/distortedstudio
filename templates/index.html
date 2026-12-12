@@ -5,55 +5,300 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Distorted Studio — 64-bit Float Mix &amp; Master Studio</title>
   <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <link rel="preconnect" href="https://xyiplkzhxweucvruaast.supabase.co" crossorigin />
+  <link rel="dns-prefetch" href="https://xyiplkzhxweucvruaast.supabase.co" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <style>
-    body { font-family: 'Inter', system-ui, sans-serif; background: #090b10; color: #e5e7eb; }
-    .mono { font-family: 'JetBrains Mono', monospace; }
-    input[type="range"] { accent-color: #8b5cf6; }
+    :root {
+      --ds-bg: #07090d;
+      --ds-rack: #11151f;
+      --ds-rack-top: #181d2b;
+      --ds-well: #05070b;
+      --ds-border: rgba(255, 255, 255, 0.08);
+      --ds-accent: #7c5cff;
+      --ds-cyan: #22d3ee;
+      --ds-emerald: #10b981;
+      --ds-amber: #f59e0b;
+    }
+    html { color-scheme: dark; }
+    body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background-color: #06080c;
+      background-image:
+        radial-gradient(ellipse 90% 45% at 50% -12%, rgba(124, 92, 255, 0.10), transparent 70%),
+        repeating-linear-gradient(0deg, rgba(255,255,255,0.012) 0px, rgba(255,255,255,0.012) 1px, transparent 1px, transparent 3px);
+      color: #e2e8f0;
+      letter-spacing: -0.01em;
+    }
+    .mono {
+      font-family: 'JetBrains Mono', monospace;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: -0.02em;
+    }
+
+    /* Hardware Brushed Rack Module */
+    .ds-card {
+      position: relative;
+      background: linear-gradient(180deg, #171c29 0%, #10141e 14%, #0b0e16 100%);
+      border: 1px solid rgba(255, 255, 255, 0.09);
+      border-top-color: rgba(255, 255, 255, 0.16);
+      border-radius: 0.75rem;
+      box-shadow: 0 20px 44px -18px rgba(0, 0, 0, 0.92), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    }
+    /* Corner Rack Screw Accents on main modules */
+    .daw-rack-screws::before, .daw-rack-screws::after {
+      content: '';
+      position: absolute;
+      top: 10px;
+      width: 7px;
+      height: 7px;
+      border-radius: 9999px;
+      background: radial-gradient(circle at 35% 35%, #475569, #0f172a);
+      border: 1px solid rgba(255,255,255,0.14);
+      box-shadow: inset 0 1px 1px rgba(0,0,0,0.8);
+      pointer-events: none;
+    }
+    .daw-rack-screws::before { left: 10px; }
+    .daw-rack-screws::after { right: 10px; }
+
+    /* Recessed OLED / Hardware Well */
+    .ds-subcard {
+      background: linear-gradient(180deg, #04060a 0%, #070a11 100%);
+      border: 1px solid rgba(255, 255, 255, 0.065);
+      border-bottom-color: rgba(255, 255, 255, 0.10);
+      border-radius: 0.5rem;
+      box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.78);
+    }
+
+    /* Hardware Tactile Buttons */
+    .ds-btn-ghost {
+      background: linear-gradient(180deg, #1d2333 0%, #131723 100%);
+      border: 1px solid rgba(255, 255, 255, 0.11);
+      border-top-color: rgba(255, 255, 255, 0.18);
+      color: #cbd5e1;
+      box-shadow: 0 2px 5px rgba(0,0,0,0.45), inset 0 1px 0 rgba(255,255,255,0.06);
+      transition: all 0.14s ease;
+    }
+    .ds-btn-ghost:hover {
+      background: linear-gradient(180deg, #252c40 0%, #181d2b 100%);
+      border-color: rgba(255, 255, 255, 0.22);
+      color: #ffffff;
+    }
+    .ds-btn-ghost:active { transform: translateY(1px); }
+
+    .ds-btn-primary {
+      background: linear-gradient(180deg, #8b6eff 0%, #6544f5 100%);
+      border: 1px solid rgba(255, 255, 255, 0.24);
+      box-shadow: 0 8px 24px -8px rgba(124, 92, 255, 0.75), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+      color: #ffffff;
+      transition: all 0.14s ease;
+    }
+    .ds-btn-primary:hover {
+      filter: brightness(1.08);
+      box-shadow: 0 10px 28px -6px rgba(124, 92, 255, 0.9), inset 0 1px 0 rgba(255, 255, 255, 0.34);
+    }
+    .ds-btn-primary:active { transform: translateY(1px); }
+
+    /* DAW Rack Module Selector Tabs */
+    .ds-wiz-active {
+      background: linear-gradient(180deg, rgba(124, 92, 255, 0.32) 0%, rgba(92, 62, 230, 0.18) 100%);
+      border: 1px solid rgba(124, 92, 255, 0.8);
+      color: #ffffff;
+      box-shadow: 0 0 16px -4px rgba(124, 92, 255, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+    }
+    .ds-wiz-done {
+      background: linear-gradient(180deg, rgba(16, 185, 129, 0.14) 0%, rgba(16, 185, 129, 0.06) 100%);
+      border: 1px solid rgba(16, 185, 129, 0.35);
+      color: #6ee7b7;
+    }
+    .ds-wiz-idle {
+      background: linear-gradient(180deg, #131722 0%, #0b0e16 100%);
+      border: 1px solid rgba(255, 255, 255, 0.065);
+      color: #94a3b8;
+    }
+    .ds-wiz-idle:hover {
+      background: linear-gradient(180deg, #1a2030 0%, #10141e 100%);
+      color: #f1f5f9;
+    }
+
+    .ds-pill-active {
+      background: linear-gradient(180deg, #7c5cff 0%, #5c3ce6 100%);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      color: #ffffff;
+      box-shadow: 0 3px 12px -3px rgba(124, 92, 255, 0.65);
+    }
+    .ds-pill-idle {
+      background: #0a0d14;
+      border: 1px solid rgba(255, 255, 255, 0.07);
+      color: #94a3b8;
+    }
+    .ds-pill-idle:hover {
+      background: #141926;
+      color: #f8fafc;
+    }
+
+    /* Mode Cards */
+    .ds-mode-active {
+      background: linear-gradient(160deg, rgba(124, 92, 255, 0.18) 0%, #0b0e16 68%);
+      border: 1.5px solid rgba(124, 92, 255, 0.8);
+      box-shadow: 0 18px 38px -18px rgba(124, 92, 255, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+    }
+    .ds-mode-idle {
+      background: linear-gradient(180deg, #121622 0%, #090c13 100%);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+    .ds-mode-idle:hover {
+      border-color: rgba(124, 92, 255, 0.45);
+    }
+
+    /* Illuminated Hardware LED Switch for Checkboxes */
+    .daw-switch {
+      position: relative;
+      background: linear-gradient(180deg, #10141f 0%, #080a10 100%);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 0.5rem;
+      box-shadow: inset 0 1px 3px rgba(0,0,0,0.7);
+      transition: border-color 0.15s ease, background 0.15s ease;
+    }
+    .daw-switch:has(input:checked) {
+      border-color: rgba(34, 211, 238, 0.45);
+      background: linear-gradient(180deg, rgba(34, 211, 238, 0.08) 0%, #090c14 100%);
+    }
+    .daw-switch input[type="checkbox"] {
+      appearance: none;
+      -webkit-appearance: none;
+      width: 10px;
+      height: 10px;
+      border-radius: 9999px;
+      background: #1e293b;
+      border: 1px solid rgba(255,255,255,0.2);
+      box-shadow: inset 0 1px 2px rgba(0,0,0,0.8);
+      flex-shrink: 0;
+      transition: all 0.15s ease;
+    }
+    .daw-switch input[type="checkbox"]:checked {
+      background: #22d3ee;
+      border-color: #a5f3fc;
+      box-shadow: 0 0 8px #22d3ee, 0 0 2px #ffffff;
+    }
+
+    /* Studio Console Fader Sliders */
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      background: transparent;
+      cursor: pointer;
+    }
+    input[type="range"]::-webkit-slider-runnable-track {
+      height: 6px;
+      border-radius: 3px;
+      background: linear-gradient(180deg, #020305 0%, #0b0e15 100%);
+      border: 1px solid rgba(255, 255, 255, 0.09);
+      box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.9);
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      margin-top: -6px;
+      height: 16px;
+      width: 12px;
+      border-radius: 3px;
+      background: linear-gradient(180deg, #e2e8f0 0%, #94a3b8 50%, #475569 100%);
+      border: 1px solid #ffffff;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.8), 0 0 8px rgba(124, 92, 255, 0.45);
+      transition: transform 0.1s ease;
+    }
+    input[type="range"]::-webkit-slider-thumb:hover { transform: scale(1.08); }
+    input[type="range"]::-moz-range-track {
+      height: 6px;
+      border-radius: 3px;
+      background: #04060a;
+      border: 1px solid rgba(255, 255, 255, 0.09);
+    }
+    input[type="range"]::-moz-range-thumb {
+      height: 16px;
+      width: 12px;
+      border-radius: 3px;
+      background: linear-gradient(180deg, #e2e8f0 0%, #64748b 100%);
+      border: 1px solid #ffffff;
+    }
+
+    /* Channel Strip Styling for Dynamic #stemList */
+    #stemList > div {
+      background: linear-gradient(180deg, #131824 0%, #0b0e16 100%) !important;
+      border-color: rgba(255, 255, 255, 0.08) !important;
+      border-left: 3px solid rgba(124, 92, 255, 0.7) !important;
+      box-shadow: inset 0 1px 0 rgba(255,255,255,0.05), 0 6px 16px -8px rgba(0,0,0,0.8);
+    }
+
+    select, input[type="text"], input[type="email"], input[type="password"] {
+      transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+    select:focus, input[type="text"]:focus, input[type="email"]:focus, input[type="password"]:focus {
+      outline: none;
+      border-color: rgba(34, 211, 238, 0.7);
+      box-shadow: 0 0 0 2px rgba(34, 211, 238, 0.16);
+    }
+
     .meter-bar { transition: width 0.25s ease; }
-    ::-webkit-scrollbar { width: 6px; height: 6px; }
-    ::-webkit-scrollbar-track { background: #11141d; }
-    ::-webkit-scrollbar-thumb { background: #2d3348; border-radius: 9999px; }
+    .ds-section-label {
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.13em;
+      text-transform: uppercase;
+      color: #94a3b8;
+    }
+
+    /* Animated LED VU Meter Segments */
+    @keyframes vuPulseL { 0%, 100% { width: 64%; } 35% { width: 82%; } 70% { width: 52%; } }
+    @keyframes vuPulseR { 0%, 100% { width: 60%; } 45% { width: 85%; } 80% { width: 56%; } }
+    .vu-fill-l { animation: vuPulseL 2.1s ease-in-out infinite; }
+    .vu-fill-r { animation: vuPulseR 2.3s ease-in-out infinite; }
+
+    ::-webkit-scrollbar { width: 5px; height: 5px; }
+    ::-webkit-scrollbar-track { background: #05070b; }
+    ::-webkit-scrollbar-thumb { background: #262e42; border-radius: 9999px; }
   </style>
 </head>
-<body class="min-h-screen bg-[#090b10] text-slate-100 antialiased">
-  
-  
+<body class="min-h-screen text-slate-100 antialiased selection:bg-[#7c5cff]/30 selection:text-white">
+
   <!-- Subgenre Selection Pop-Up Modal -->
-  <div id="subgenreModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/80 backdrop-blur-sm p-4">
-    <div class="w-full max-w-2xl rounded-2xl border border-slate-700 bg-[#111520] p-5 shadow-2xl space-y-4">
-      <div class="flex items-center justify-between">
+  <div id="subgenreModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/80 backdrop-blur-md p-4">
+    <div class="ds-card w-full max-w-2xl p-5 space-y-4">
+      <div class="flex items-center justify-between border-b border-white/[0.06] pb-3">
         <div>
-          <h3 id="subgenreModalTitle" class="text-sm font-bold text-white">Alt-Genre Seç</h3>
-          <p class="text-[11px] text-slate-400">İstediğin spesifik alt türü seç; LUFS, genişlik ve ton profili otomatik ayarlanır.</p>
+          <h3 id="subgenreModalTitle" class="text-sm font-bold text-white tracking-tight">Alt-Genre Profili Seç</h3>
+          <p class="text-[11px] text-slate-400">Hedef LUFS, stereo genişlik ve spektral ton eğrisi otomatik kalibre edilir.</p>
         </div>
-        <button id="btnCloseSubgenreModal" class="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1 text-xs font-semibold text-slate-300 hover:bg-slate-700">Kapat</button>
+        <button id="btnCloseSubgenreModal" class="ds-btn-ghost rounded-lg px-3 py-1.5 text-xs font-semibold">Kapat</button>
       </div>
       <div id="subgenreGrid" class="grid grid-cols-1 gap-2.5 sm:grid-cols-2 max-h-[60vh] overflow-y-auto pr-1"></div>
     </div>
   </div>
 
   <!-- Mix Progress & Export Bundle Modal -->
-  <div id="mixProgressModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/80 backdrop-blur-sm p-4">
-    <div class="w-full max-w-lg rounded-2xl border border-slate-700 bg-[#111520] p-5 shadow-2xl space-y-4">
+  <div id="mixProgressModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/80 backdrop-blur-md p-4">
+    <div class="ds-card w-full max-w-lg p-5 space-y-4">
       <div class="flex items-center justify-between">
-        <div class="flex items-center gap-2.5">
-          <div class="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-violet-500 to-fuchsia-600 text-sm font-bold text-white">⚡</div>
+        <div class="flex items-center gap-3">
+          <div class="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-[#7c5cff] to-[#22d3ee] text-white shadow-lg shadow-[#7c5cff]/30">
+            <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>
+          </div>
           <div>
-            <h3 class="text-sm font-bold text-slate-100">Auto-Mix &amp; Master İşlem Hattı</h3>
-            <p id="mixProgSub" class="text-[11px] text-slate-400">64-bit DSP aşamaları yürütülüyor...</p>
+            <h3 class="text-sm font-bold text-white tracking-tight">Auto-Mix &amp; Master İşlem Hattı</h3>
+            <p id="mixProgSub" class="text-[11px] text-slate-400">64-bit Float DSP aşamaları yürütülüyor...</p>
           </div>
         </div>
-        <span id="mixProgPct" class="mono text-sm font-bold text-violet-300">0%</span>
+        <span id="mixProgPct" class="mono text-sm font-bold text-[#b8a9ff]">0%</span>
       </div>
 
-      <div class="h-2.5 w-full overflow-hidden rounded-full bg-slate-800">
-        <div id="mixProgBar" class="h-full w-0 rounded-full bg-gradient-to-r from-violet-500 via-fuchsia-500 to-emerald-400 transition-all duration-300"></div>
+      <div class="h-2 w-full overflow-hidden rounded-full bg-[#06080c] border border-white/[0.06]">
+        <div id="mixProgBar" class="h-full w-0 rounded-full bg-gradient-to-r from-[#7c5cff] via-[#22d3ee] to-[#10b981] transition-all duration-300"></div>
       </div>
 
-      <div id="mixProgStages" class="space-y-1.5 rounded-xl border border-slate-800 bg-slate-900/70 p-3 text-xs">
+      <div id="mixProgStages" class="ds-subcard space-y-1.5 p-3 text-xs">
         <div data-stage="1" class="flex items-center justify-between text-slate-400"><span>1. Giriş Kalitesi, Faz &amp; DC Offset Temizliği</span><span class="stage-st mono">Bekliyor</span></div>
         <div data-stage="2" class="flex items-center justify-between text-slate-400"><span>2. BPM, Key, Kahraman Eleman &amp; Groove Analizi</span><span class="stage-st mono">Bekliyor</span></div>
         <div data-stage="3" class="flex items-center justify-between text-slate-400"><span>3. 808 Nota Ayarı, Kick Akort &amp; Maskeleme</span><span class="stage-st mono">Bekliyor</span></div>
@@ -61,118 +306,168 @@
         <div data-stage="5" class="flex items-center justify-between text-slate-400"><span>5. Mastering, Codec Telafisi &amp; Stem/Master ZIP</span><span class="stage-st mono">Bekliyor</span></div>
       </div>
 
-      <div id="mixDownloadSection" class="hidden space-y-3 rounded-xl border border-emerald-500/40 bg-emerald-950/20 p-3.5 max-h-[62vh] overflow-y-auto">
+      <div id="mixDownloadSection" class="hidden space-y-3 rounded-xl border border-emerald-500/35 bg-emerald-950/15 p-3.5 max-h-[62vh] overflow-y-auto">
         <div class="flex items-center justify-between">
-          <span class="text-xs font-bold text-emerald-300">✓ Mix &amp; Master Tamamlandı — İndirmeye Hazır</span>
+          <span class="text-xs font-bold text-emerald-300 flex items-center gap-1.5">
+            <span class="h-2 w-2 rounded-full bg-emerald-400"></span>
+            Mix &amp; Master Tamamlandı — İndirmeye Hazır
+          </span>
           <span id="mixBundleMeta" class="mono text-[10px] text-emerald-200/80"></span>
         </div>
 
         <!-- Beat Son Hal Önizleme -->
-        <div class="rounded-lg border border-slate-700/80 bg-slate-900/80 p-2.5 space-y-1.5">
+        <div class="ds-subcard p-2.5 space-y-1.5">
           <div class="flex items-center justify-between text-[11px] font-semibold text-slate-300">
-            <span>🎧 Beat Son Hal Önizleme (24-bit Master)</span>
+            <span>Beat Son Hal Önizleme (24-bit Master)</span>
             <span id="previewStatusBadge" class="mono text-[10px] text-cyan-300">Hazır</span>
           </div>
           <audio id="mixPreviewPlayer" controls class="w-full h-9 rounded"></audio>
         </div>
 
-        <p id="mixDownloadHint" class="text-[11px] text-slate-300">
+        <p id="mixDownloadHint" class="text-[11px] text-slate-300 leading-relaxed">
           ZIP paketi; <strong>stems/</strong> klasöründe tüm mixlenmiş stemleri, <strong>24-bit Master WAV</strong>'ı, seçili <strong>MP3</strong>'ü ve <strong>mix_raporu.txt</strong>'yi içerir.
         </p>
         <div class="flex flex-col gap-2 sm:flex-row">
-          <button id="btnDownloadBundleZip" class="flex-1 rounded-lg bg-gradient-to-r from-emerald-500 to-cyan-600 px-3 py-2.5 text-xs font-bold text-slate-950 hover:from-emerald-400 hover:to-cyan-500 transition">
-            ⬇ Paketi İndir (.ZIP: Stemler + 24-bit WAV + MP3)
+          <button id="btnDownloadBundleZip" class="flex-1 rounded-lg bg-gradient-to-r from-emerald-500 to-cyan-500 px-3 py-2.5 text-xs font-bold text-slate-950 shadow-lg shadow-emerald-500/20 hover:brightness-110 transition">
+            Paketi İndir (.ZIP: Stemler + 24-bit WAV + MP3)
           </button>
-          <button id="btnDownloadMasterModal" class="rounded-lg border border-slate-700 bg-slate-800 px-3 py-2.5 text-xs font-semibold text-slate-200 hover:bg-slate-700">
+          <button id="btnDownloadMasterModal" class="ds-btn-ghost rounded-lg px-3 py-2.5 text-xs font-semibold">
             24-bit WAV
           </button>
         </div>
 
         <!-- Yapay Zeka Mix Düzeltme Asistanı -->
-        <div class="rounded-xl border border-violet-500/35 bg-slate-900/90 p-3 space-y-2">
-          <div class="flex items-center justify-between">
-            <span class="text-xs font-bold text-violet-300">🤖 Yapay Zeka Mix Düzeltme Asistanı</span>
+        <div class="ds-subcard border-violet-500/30 p-3 space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-bold text-[#b8a9ff]">Yapay Zeka Mix Düzeltme Asistanı</span>
             <span class="text-[10px] text-slate-400">Beğenmediğin yeri yaz, anında düzeltip yeniden mixlesin</span>
           </div>
-          <div id="aiChatLog" class="max-h-28 overflow-y-auto space-y-1.5 rounded-lg bg-slate-950/70 p-2 text-[11px] text-slate-300">
+          <div id="aiChatLog" class="max-h-28 overflow-y-auto space-y-1.5 rounded-lg bg-[#04060a] border border-white/[0.04] p-2.5 text-[11px] text-slate-300">
             <div class="text-slate-400">Asistan: Önizlemeyi dinle; 808, kick, hat, snare, genişlik veya ses seviyesiyle ilgili beğenmediğin yeri yazabilirsin.</div>
           </div>
           <div class="flex flex-wrap gap-1.5">
-            <button type="button" class="ai-quick-chip rounded-md border border-slate-700 bg-slate-800 px-2 py-0.5 text-[10px] text-slate-300 hover:border-violet-400" data-msg="808 biraz fazla boğuk, hafif kıs">808 biraz fazla</button>
-            <button type="button" class="ai-quick-chip rounded-md border border-slate-700 bg-slate-800 px-2 py-0.5 text-[10px] text-slate-300 hover:border-violet-400" data-msg="Kick daha sert vursun">Kick daha sert vursun</button>
-            <button type="button" class="ai-quick-chip rounded-md border border-slate-700 bg-slate-800 px-2 py-0.5 text-[10px] text-slate-300 hover:border-violet-400" data-msg="Hi-hat çok parlak ve sert, yumuşat">Hatler çok sert</button>
-            <button type="button" class="ai-quick-chip rounded-md border border-slate-700 bg-slate-800 px-2 py-0.5 text-[10px] text-slate-300 hover:border-violet-400" data-msg="Mix daha geniş ve sıcak olsun">Daha geniş &amp; sıcak</button>
+            <button type="button" class="ai-quick-chip ds-btn-ghost rounded-md px-2 py-0.5 text-[10px]" data-msg="808 biraz fazla boğuk, hafif kıs">808 biraz fazla</button>
+            <button type="button" class="ai-quick-chip ds-btn-ghost rounded-md px-2 py-0.5 text-[10px]" data-msg="Kick daha sert vursun">Kick daha sert vursun</button>
+            <button type="button" class="ai-quick-chip ds-btn-ghost rounded-md px-2 py-0.5 text-[10px]" data-msg="Hi-hat çok parlak ve sert, yumuşat">Hatler çok sert</button>
+            <button type="button" class="ai-quick-chip ds-btn-ghost rounded-md px-2 py-0.5 text-[10px]" data-msg="Mix daha geniş ve sıcak olsun">Daha geniş &amp; sıcak</button>
           </div>
           <div class="flex gap-2">
-            <input id="aiChatInput" type="text" placeholder="Örn: 808'i biraz kıs, kick daha önde vursun..." class="flex-1 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-200 placeholder-slate-500 focus:border-violet-500 focus:outline-none" />
-            <button id="btnAiChatSend" class="rounded-lg bg-violet-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-violet-500 transition">Uygula</button>
+            <input id="aiChatInput" type="text" placeholder="Örn: 808'i biraz kıs, kick daha önde vursun..." class="flex-1 rounded-lg border border-white/10 bg-[#05070b] px-2.5 py-1.5 text-xs text-slate-200 placeholder-slate-500" />
+            <button id="btnAiChatSend" class="ds-btn-primary rounded-lg px-3.5 py-1.5 text-xs font-bold">Uygula</button>
           </div>
         </div>
       </div>
 
-      <div class="flex justify-end">
-        <button id="btnCloseMixModal" class="rounded-lg border border-slate-700 bg-slate-800/80 px-3.5 py-1.5 text-xs font-semibold text-slate-300 hover:bg-slate-700">Kapat</button>
+      <div class="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-white/[0.06]">
+        <div class="flex flex-wrap gap-2">
+          <button id="btnBackToSettingsFromMix" type="button" class="ds-btn-ghost rounded-lg px-3 py-1.5 text-xs font-medium">← Ayarlara Dön</button>
+          <button id="btnBackToArrangeFromMix" type="button" class="ds-btn-ghost rounded-lg px-3 py-1.5 text-xs font-medium">← Aranje &amp; Önizleme</button>
+        </div>
+        <button id="btnCloseMixModal" class="ds-btn-ghost rounded-lg px-3.5 py-1.5 text-xs font-semibold">Kapat</button>
       </div>
     </div>
   </div>
 
-  <div id="toast" class="fixed bottom-4 right-4 z-50 hidden rounded-xl border border-violet-500/40 bg-slate-900/95 px-4 py-3 text-sm text-slate-100 shadow-2xl backdrop-blur"></div>
+  <div id="toast" class="fixed bottom-4 right-4 z-50 hidden rounded-xl border border-[#7c5cff]/40 bg-[#0c0f17]/95 px-4 py-3 text-xs font-medium text-slate-100 shadow-2xl backdrop-blur-md"></div>
 
-  <header class="sticky top-0 z-30 border-b border-slate-800/80 bg-[#0d1018]/95 backdrop-blur">
-    <div class="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3">
+  <header class="sticky top-0 z-30 border-b border-white/[0.08] bg-gradient-to-b from-[#151926]/95 to-[#090c13]/95 backdrop-blur-xl shadow-lg shadow-black/60">
+    <div class="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-2.5">
       <div class="flex items-center gap-3">
-        <div class="flex h-9 w-10 items-center justify-center rounded-lg bg-gradient-to-br from-violet-600 to-fuchsia-600 text-xs font-black tracking-tight text-white shadow-lg shadow-violet-600/20">
-          DS
+        <div class="flex h-9 w-9 items-center justify-center rounded-lg bg-gradient-to-b from-[#8b6eff] to-[#5636e6] text-white shadow-md shadow-[#7c5cff]/40 border border-white/20">
+          <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <path d="M4 14v-4"/><path d="M8 17V7"/><path d="M12 20V4"/><path d="M16 17V7"/><path d="M20 14v-4"/>
+          </svg>
         </div>
         <div>
-          <h1 class="text-base font-bold tracking-tight text-white">Distorted Studio</h1>
-          <p class="text-[11px] text-slate-400">Mono-Önce, Stereo-Ekstra • 64-bit Float • Şekil Sistemi &amp; Mono-Güvenli Immersive</p>
+          <div class="flex items-center gap-2">
+            <h1 class="text-sm font-extrabold tracking-tight text-white">DISTORTED STUDIO</h1>
+            <span class="hidden sm:inline-flex items-center gap-1 rounded border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 mono text-[9px] font-bold uppercase tracking-wider text-emerald-300">
+              <span class="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse"></span>APEX 64-BIT v4.0
+            </span>
+          </div>
+          <p class="text-[10px] mono uppercase tracking-wider text-slate-400">Mastering &amp; Mixing Workstation</p>
+        </div>
+      </div>
+
+      <!-- DAW LCD Transport & Stereo Master VU Meter -->
+      <div class="hidden lg:flex items-center gap-4 ds-subcard px-3.5 py-1.5">
+        <div class="flex items-center gap-3 mono text-[10px]">
+          <div><span class="text-slate-500">BPM</span> <span id="dawLcdBpm" class="font-bold text-cyan-300 ml-1">—</span></div>
+          <div class="h-3 w-px bg-white/10"></div>
+          <div><span class="text-slate-500">KEY</span> <span id="dawLcdKey" class="font-bold text-[#b8a9ff] ml-1">—</span></div>
+          <div class="h-3 w-px bg-white/10"></div>
+          <div><span class="text-slate-500">LUFS</span> <span id="dawLcdLufs" class="font-bold text-emerald-400 ml-1">—</span></div>
+        </div>
+        <div class="h-4 w-px bg-white/10"></div>
+        <div class="w-28 space-y-1">
+          <div class="flex items-center gap-1.5">
+            <span class="mono text-[8px] text-slate-500 w-2">L</span>
+            <div class="h-1.5 flex-1 rounded-sm bg-[#020305] overflow-hidden border border-white/[0.06]">
+              <div class="vu-fill-l h-full bg-gradient-to-r from-emerald-500 via-cyan-400 to-amber-400"></div>
+            </div>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <span class="mono text-[8px] text-slate-500 w-2">R</span>
+            <div class="h-1.5 flex-1 rounded-sm bg-[#020305] overflow-hidden border border-white/[0.06]">
+              <div class="vu-fill-r h-full bg-gradient-to-r from-emerald-500 via-cyan-400 to-amber-400"></div>
+            </div>
+          </div>
         </div>
       </div>
 
       <div class="flex flex-wrap items-center gap-2">
-        <button id="btnUpdateBadge" class="hidden rounded-lg border border-slate-700 bg-slate-800/70 px-2.5 py-2 text-[11px] font-semibold text-slate-300 hover:bg-slate-700">v1.0.0</button>
-        <button id="btnUndo" title="Geri Al" class="rounded-lg border border-slate-700 bg-slate-800/70 px-2.5 py-2 text-xs text-slate-300 hover:bg-slate-700 disabled:opacity-40">↶</button>
-        <button id="btnRedo" title="Yinele" class="rounded-lg border border-slate-700 bg-slate-800/70 px-2.5 py-2 text-xs text-slate-300 hover:bg-slate-700 disabled:opacity-40">↷</button>
+        <button id="btnUpgradePlan" class="rounded-lg border border-amber-400/35 bg-amber-500/10 px-3 py-1.5 text-[11px] font-semibold text-amber-200 hover:bg-amber-500/20 transition">Ücretsiz • Pro'ya Geç</button>
+        <button id="btnAuthAccount" class="ds-btn-ghost rounded-lg px-3 py-1.5 text-[11px] font-medium">Giriş Yap</button>
+        <button id="btnUpdateBadge" class="hidden ds-btn-ghost rounded-lg px-2.5 py-1.5 mono text-[10px] font-medium">v4.0</button>
       </div>
     </div>
   </header>
 
-  <main class="mx-auto max-w-5xl space-y-5 px-4 py-5">
-    <!-- Classic PC Wizard Stepper -->
-    <div class="rounded-2xl border border-slate-800 bg-[#111520] p-3">
-      <div class="grid grid-cols-4 gap-2 text-center text-xs">
-        <button type="button" data-wiz-tab="1" class="wiz-pill rounded-xl px-2 py-2 font-bold bg-violet-600 text-white">1. Mod Seçimi</button>
-        <button type="button" data-wiz-tab="2" class="wiz-pill rounded-xl px-2 py-2 font-medium bg-slate-900 text-slate-400 hover:text-slate-200">2. Yükleme</button>
-        <button type="button" data-wiz-tab="3" class="wiz-pill rounded-xl px-2 py-2 font-medium bg-slate-900 text-slate-400 hover:text-slate-200">3. Ayarlar</button>
-        <button type="button" data-wiz-tab="4" class="wiz-pill rounded-xl px-2 py-2 font-medium bg-slate-900 text-slate-400 hover:text-slate-200">4. İşle &amp; İndir</button>
+  <main class="mx-auto max-w-7xl space-y-4 px-3 sm:px-5 py-4">
+    <!-- Console Wizard Stepper -->
+    <div class="ds-card p-2">
+      <div class="grid grid-cols-5 gap-1.5 text-center text-[11px] sm:text-xs">
+        <button type="button" data-wiz-tab="1" class="wiz-pill ds-wiz-active rounded-xl px-2 py-2 font-semibold transition">01 · Mod</button>
+        <button type="button" data-wiz-tab="2" class="wiz-pill ds-wiz-idle rounded-xl px-2 py-2 font-medium transition">02 · Yükle</button>
+        <button type="button" data-wiz-tab="3" class="wiz-pill ds-wiz-idle rounded-xl px-2 py-2 font-medium transition">03 · Konsol</button>
+        <button type="button" data-wiz-tab="4" class="wiz-pill ds-wiz-idle rounded-xl px-2 py-2 font-medium transition">04 · Aranje</button>
+        <button type="button" data-wiz-tab="5" class="wiz-pill ds-wiz-idle rounded-xl px-2 py-2 font-medium transition">05 · Master</button>
       </div>
     </div>
 
     <!-- STEP 1: Workflow Mode Selection -->
     <div id="wizardStep1" class="wizard-step space-y-4">
-      <div class="rounded-2xl border border-slate-800 bg-[#111520] p-6 space-y-5">
-        <div class="text-center space-y-1">
-          <h2 class="text-lg font-extrabold text-white">Ne Yapmak İstiyorsun?</h2>
-          <p class="text-xs text-slate-400">Çalışma modunu seç; sonraki adımda buna uygun dosya yükleme ekranı açılacak.</p>
+      <div class="ds-card daw-rack-screws p-6 sm:p-7 space-y-6">
+        <div class="text-center space-y-1.5">
+          <div class="ds-section-label text-[#b8a9ff]">Çalışma Mimarisi</div>
+          <h2 class="text-xl font-bold tracking-tight text-white">Ne Yapmak İstiyorsun?</h2>
+          <p class="text-xs text-slate-400 max-w-lg mx-auto">Çalışma modunu seç; sonraki adımda sinyal zinciri ve dosya yükleme alanı otomatik yapılandırılır.</p>
         </div>
         <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
-          <button type="button" id="cardModeMasterOnly" class="text-left rounded-2xl border border-slate-700 bg-slate-900/70 p-5 hover:border-violet-400 transition space-y-2">
+          <button type="button" id="cardModeMasterOnly" class="ds-mode-idle text-left rounded-2xl p-5 transition space-y-3">
             <div class="flex items-center justify-between">
-              <span class="text-2xl">🎛️</span>
-              <span id="badgeMasterOnly" class="rounded-full bg-slate-800 px-2.5 py-0.5 text-[10px] font-bold text-slate-400">Seç</span>
+              <div class="flex h-10 w-10 items-center justify-center rounded-xl bg-white/[0.04] border border-white/10 text-cyan-300">
+                <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>
+              </div>
+              <span id="badgeMasterOnly" class="rounded-full bg-white/[0.06] border border-white/10 px-2.5 py-0.5 text-[10px] font-semibold text-slate-400">Seç</span>
             </div>
-            <h3 class="text-sm font-bold text-white">Sadece Mastering</h3>
-            <p class="text-xs text-slate-400 leading-relaxed">Zaten mixlenmiş tek bir stereo beat veya şarkın varsa bunu seç. 3-bant LR4 Glue, Analog Sıcaklık, &lt;120Hz Mono Kilidi, 4x OS Lookahead Limiter ve 320k/128k Codec-Aware uygular.</p>
+            <div>
+              <h3 class="text-sm font-bold text-white">Sadece Mastering</h3>
+              <p class="mt-1 text-xs text-slate-400 leading-relaxed">Zaten mixlenmiş tek bir stereo beat veya şarkın varsa bunu seç. 3-bant LR4 Glue, Analog Sıcaklık, &lt;120Hz Mono Kilidi, 4x OS Lookahead Limiter ve 320k/128k Codec-Aware uygular.</p>
+            </div>
           </button>
 
-          <button type="button" id="cardModeMixMaster" class="text-left rounded-2xl border-2 border-violet-500 bg-violet-600/15 p-5 hover:border-violet-400 transition space-y-2">
+          <button type="button" id="cardModeMixMaster" class="ds-mode-active text-left rounded-2xl p-5 transition space-y-3">
             <div class="flex items-center justify-between">
-              <span class="text-2xl">⚡</span>
-              <span id="badgeMixMaster" class="rounded-full bg-violet-600 px-2.5 py-0.5 text-[10px] font-bold text-white">Seçili</span>
+              <div class="flex h-10 w-10 items-center justify-center rounded-xl bg-[#7c5cff]/20 border border-[#7c5cff]/40 text-[#b8a9ff]">
+                <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 21v-7"/><path d="M4 10V3"/><path d="M12 21v-9"/><path d="M12 8V3"/><path d="M20 21v-5"/><path d="M20 12V3"/><path d="M2 14h4"/><path d="M10 8h4"/><path d="M18 16h4"/></svg>
+              </div>
+              <span id="badgeMixMaster" class="rounded-full bg-[#7c5cff] px-2.5 py-0.5 text-[10px] font-bold text-white shadow shadow-[#7c5cff]/40">Seçili</span>
             </div>
-            <h3 class="text-sm font-bold text-white">Hem Mix Hem Mastering (Stemler)</h3>
-            <p class="text-xs text-slate-300 leading-relaxed">Ayrı ayrı stem kanalların varsa bunu seç. 33 enstrüman sınıfı, Kahraman Eleman koruması, 808 nota seviyeleme, Kick-808 faz/akort, maskeleme ve final mastering birlikte çalışır.</p>
+            <div>
+              <h3 class="text-sm font-bold text-white">Hem Mix Hem Mastering (Stemler)</h3>
+              <p class="mt-1 text-xs text-slate-300 leading-relaxed">Ayrı ayrı stem kanalların varsa bunu seç. 33 enstrüman sınıfı, Kahraman Eleman koruması, 808 nota seviyeleme, Kick-808 faz/akort, maskeleme ve final mastering birlikte çalışır.</p>
+            </div>
           </button>
         </div>
       </div>
@@ -180,259 +475,393 @@
 
     <!-- STEP 2: File Upload & Analysis -->
     <div id="wizardStep2" class="wizard-step hidden space-y-4">
-      <!-- Stem / Stemless / Reference Upload + Gated Impact Score -->
-      <div class="rounded-2xl border border-slate-800 bg-[#111520] p-4 w-full space-y-3">
+      <div class="ds-card daw-rack-screws p-5 w-full space-y-4">
         <div class="flex items-center justify-between">
-          <h2 class="text-xs font-bold uppercase tracking-wider text-slate-400"><span id="uploadCardTitle">2. Dosya Yükleme &amp; Otomatik Analiz</span></h2>
+          <h2 class="ds-section-label"><span id="uploadCardTitle">2. Dosya Yükleme &amp; Otomatik Analiz</span></h2>
+          <span class="mono text-[10px] text-slate-500">IEEE-754 64-BIT FLOAT</span>
         </div>
-        <div class="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-          <label class="flex cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-violet-500/50 bg-violet-950/15 p-2.5 text-center hover:bg-violet-950/25 transition">
-            <span id="uploadBtnTitle" class="text-xs font-semibold text-violet-300">+ Stemleri Yükle</span>
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <label class="group flex cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-[#7c5cff]/45 bg-[#7c5cff]/[0.06] p-4 text-center hover:border-[#7c5cff]/80 hover:bg-[#7c5cff]/[0.11] transition">
+            <svg class="h-5 w-5 text-[#b8a9ff] mb-1.5 group-hover:scale-105 transition" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <span id="uploadBtnTitle" class="text-xs font-semibold text-white">+ Stemleri Yükle</span>
             <span id="uploadBtnSub" class="mt-0.5 text-[10px] text-slate-400">WAV / FLAC (50MB+ destekli)</span>
             <input id="inputStems" type="file" multiple accept=".wav,.flac,audio/wav,audio/flac" class="hidden" />
           </label>
-          <label class="flex cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-fuchsia-500/50 bg-fuchsia-950/15 p-2.5 text-center hover:bg-fuchsia-950/25 transition">
-            <span class="text-xs font-semibold text-fuchsia-300">+ Referans Beat</span>
+          <label class="group flex cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-cyan-400/35 bg-cyan-500/[0.04] p-4 text-center hover:border-cyan-400/70 hover:bg-cyan-500/[0.09] transition">
+            <svg class="h-5 w-5 text-cyan-300 mb-1.5 group-hover:scale-105 transition" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polygon points="10 8 16 12 10 16 10 8"/></svg>
+            <span class="text-xs font-semibold text-cyan-200">+ Referans Beat</span>
             <span id="refLabel" class="mt-0.5 text-[10px] text-slate-400 truncate max-w-full">Opsiyonel (Yüklenmezse alt-genreden seçilir)</span>
             <input id="inputRef" type="file" accept=".wav,.flac,.mp3,audio/*" class="hidden" />
           </label>
         </div>
-        <div class="grid grid-cols-3 sm:grid-cols-6 gap-1.5 rounded-xl bg-slate-900/80 p-2 text-center mono">
-          <div><div class="text-[9px] text-slate-400">BPM <button id="btnBpmHalfDouble" title="Half/Double-Time" class="text-cyan-400 hover:underline">½×/2×</button></div><div id="statBpm" class="text-xs font-bold text-white">—</div></div>
-          <div><div class="text-[9px] text-slate-400">KEY</div><div id="statKey" class="text-xs font-bold text-violet-300">—</div></div>
-          <div><div class="text-[9px] text-slate-400">LUFS-I</div><div id="statLufs" class="text-xs font-bold text-emerald-400">—</div></div>
-          <div><div class="text-[9px] text-slate-400">PEAK</div><div id="statPeak" class="text-xs font-bold text-amber-300">—</div></div>
-          <div><div class="text-[9px] text-slate-400">ŞEKİL</div><div id="statClarity" class="text-xs font-bold text-cyan-300">—</div></div>
-          <div><div class="text-[9px] text-slate-400">İMMERSİON</div><div id="statImmersion" class="text-xs font-bold text-fuchsia-300">—</div></div>
+
+        <!-- Hardware OLED Telemetry Strip -->
+        <div class="ds-subcard grid grid-cols-3 sm:grid-cols-6 divide-y sm:divide-y-0 sm:divide-x divide-white/[0.05] text-center mono">
+          <div class="p-2.5"><div class="text-[9px] tracking-wider text-slate-500">BPM <button id="btnBpmHalfDouble" title="Half/Double-Time" class="text-cyan-400 hover:underline">½×/2×</button></div><div class="mt-0.5 flex items-center justify-center gap-1"><span id="statBpm" class="text-xs font-bold text-white">—</span><input id="inpManualBpm" type="number" min="40" max="250" step="0.1" placeholder="Elle" title="BPM yanlışsa elle yazıp Enter'a bas" class="w-12 rounded border border-white/10 bg-[#04060a] px-1 py-0.5 text-center text-[10px] text-cyan-300 placeholder-slate-600" /></div></div>
+          <div class="p-2.5"><div class="text-[9px] tracking-wider text-slate-500">KEY</div><div class="mt-0.5 flex items-center justify-center gap-1"><span id="statKey" class="text-xs font-bold text-[#b8a9ff]">—</span><select id="selManualKey" title="Key yanlışsa elle seç" class="rounded border border-white/10 bg-[#04060a] px-1 py-0.5 text-[10px] text-[#b8a9ff]"><option value="">Elle</option><option value="C minor">C minor</option><option value="C major">C major</option><option value="C# minor">C# minor</option><option value="C# major">C# major</option><option value="D minor">D minor</option><option value="D major">D major</option><option value="D# minor">D# minor</option><option value="D# major">D# major</option><option value="E minor">E minor</option><option value="E major">E major</option><option value="F minor">F minor</option><option value="F major">F major</option><option value="F# minor">F# minor</option><option value="F# major">F# major</option><option value="G minor">G minor</option><option value="G major">G major</option><option value="G# minor">G# minor</option><option value="G# major">G# major</option><option value="A minor">A minor</option><option value="A major">A major</option><option value="A# minor">A# minor</option><option value="A# major">A# major</option><option value="B minor">B minor</option><option value="B major">B major</option></select></div></div>
+          <div class="p-2.5"><div class="text-[9px] tracking-wider text-slate-500">LUFS-I</div><div id="statLufs" class="mt-0.5 text-xs font-bold text-emerald-400">—</div></div>
+          <div class="p-2.5"><div class="text-[9px] tracking-wider text-slate-500">PEAK</div><div id="statPeak" class="mt-0.5 text-xs font-bold text-amber-300">—</div></div>
+          <div class="p-2.5"><div class="text-[9px] tracking-wider text-slate-500">ŞEKİL</div><div id="statClarity" class="mt-0.5 text-xs font-bold text-cyan-300">—</div></div>
+          <div class="p-2.5"><div class="text-[9px] tracking-wider text-slate-500">İMMERSİON</div><div id="statImmersion" class="mt-0.5 text-xs font-bold text-indigo-300">—</div></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- STEP 3: Studio Settings & Mixer (Clean 3-Tab Workspace) -->
+    <div id="wizardStep3" class="wizard-step hidden space-y-4">
+      <div class="ds-card px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
+        <div class="flex flex-wrap gap-1.5" id="step3SubTabs">
+          <button type="button" data-s3tab="s3-general" class="s3-tab-btn ds-pill-active rounded-lg px-3 py-1.5 text-xs font-semibold transition">1. Tür &amp; Çıktı</button>
+          <button type="button" data-s3tab="s3-channels" class="s3-tab-btn ds-pill-idle rounded-lg px-3 py-1.5 text-xs font-medium transition">2. Kanallar &amp; Efektler</button>
+          <button type="button" data-s3tab="s3-deep" class="s3-tab-btn ds-pill-idle rounded-lg px-3 py-1.5 text-xs font-medium transition">3. Derin Analiz &amp; DNA</button>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <button id="btnUndo" title="Geri Al" class="ds-btn-ghost rounded-lg px-2.5 py-1.5 text-xs disabled:opacity-40">↶</button>
+          <button id="btnRedo" title="Yinele" class="ds-btn-ghost rounded-lg px-2.5 py-1.5 text-xs disabled:opacity-40">↷</button>
         </div>
       </div>
 
-    </div>
+      <!-- Sub-Tab 1: Genre, Output & Core Switches -->
+      <div id="s3-general" class="s3-panel space-y-4">
+        <div class="ds-card daw-rack-screws p-5 space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h2 class="ds-section-label">Müzik Türü &amp; Alt-Profil</h2>
+            <span id="selectedSubgenreBadge" class="rounded-full border border-[#7c5cff]/35 bg-[#7c5cff]/12 px-3 py-1 text-[11px] font-semibold text-[#b8a9ff]">Seçili Alt-Genre: Trap</span>
+          </div>
+          <div id="genreButtons" class="flex flex-wrap gap-2"></div>
+          <p id="genreDesc" class="text-xs text-slate-400 ds-subcard px-3.5 py-2.5"></p>
 
-    <!-- STEP 3: Studio Settings & Mixer -->
-    <div id="wizardStep3" class="wizard-step hidden space-y-4">
+          <div class="grid grid-cols-1 gap-3 sm:grid-cols-4 pt-1">
+            <div>
+              <label class="mb-1 block text-[11px] font-medium text-slate-400">Çıktı Modu</label>
+              <select id="selOutputMode" class="w-full rounded-lg border border-white/10 bg-[#07090f] px-2.5 py-2 text-xs text-white">
+                <option value="streaming_master">Streaming (-14 LUFS / -1 dBTP)</option>
+                <option value="apple_spatial">Apple Uzamsal Ses (-18 LUFS • 3D HRTF)</option>
+                <option value="mastered_beat">Mastered Beat (-9 LUFS)</option>
+                <option value="vocal_ready">Vokal-Hazır (-6 dBFS)</option>
+                <option value="hook_15s">15sn Hook Önizleme</option>
+              </select>
+            </div>
+            <div>
+              <label class="mb-1 block text-[11px] font-medium text-slate-400">İzleme Ortamı</label>
+              <select id="selTranslation" class="w-full rounded-lg border border-white/10 bg-[#07090f] px-2.5 py-2 text-xs text-white">
+                <option value="studio">Stüdyo Flat (Tam Bant)</option>
+                <option value="phone">Tek Kulak / Telefon Mono</option>
+                <option value="headphones">Kulaklık / HRTF İzleme</option>
+                <option value="car">Araba Sistemi</option>
+                <option value="club">Kulüp PA</option>
+              </select>
+            </div>
+            <div>
+              <label class="mb-1 block text-[11px] font-medium text-slate-400">Beat Tape Modu</label>
+              <select id="selTapeMode" class="w-full rounded-lg border border-white/10 bg-[#07090f] px-2.5 py-2 text-xs text-white">
+                <option value="unique">Özgün Karakter</option>
+                <option value="unified">Tek Karakter</option>
+              </select>
+            </div>
+            <div>
+              <label class="mb-1 block text-[11px] font-medium text-slate-400">Preset</label>
+              <div class="flex gap-1.5">
+                <button id="btnSavePreset" class="ds-btn-ghost flex-1 rounded-lg px-2 py-2 text-xs font-medium">Kaydet</button>
+                <button id="btnLoadPreset" class="ds-btn-ghost flex-1 rounded-lg px-2 py-2 text-xs font-medium">Yükle</button>
+              </div>
+            </div>
+          </div>
 
-    <!-- Top Control Strip -->
-    <section class="grid grid-cols-1 gap-4 lg:grid-cols-12">
-      <div class="rounded-2xl border border-slate-800 bg-[#111520] p-4 lg:col-span-12 space-y-3.5">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <h2 class="text-xs font-bold uppercase tracking-wider text-slate-400">1. Alt-Genre, Bağlam &amp; Hedef Çıktı Profili</h2>
-          <div class="flex flex-wrap items-center gap-3 text-xs text-slate-300">
-            <label class="inline-flex cursor-pointer items-center gap-1.5">
-              <input id="chkVocalMode" type="checkbox" checked class="h-3.5 w-3.5 rounded border-slate-600 bg-slate-800 text-violet-500" />
+          <div class="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3 pt-3 border-t border-white/[0.06] text-xs text-slate-300">
+            <label class="daw-switch px-3 py-2.5 flex cursor-pointer items-center gap-2 hover:border-white/15 transition">
+              <input id="chkVocalMode" type="checkbox" checked class="h-3.5 w-3.5" />
               <span>Vokal Modu (1–3 kHz Cep)</span>
             </label>
-            <label class="inline-flex cursor-pointer items-center gap-1.5">
-              <input id="chkCodecAware" type="checkbox" checked class="h-3.5 w-3.5 rounded border-slate-600 bg-slate-800 text-violet-500" />
-              <span>Codec-Aware</span>
-              <select id="selMp3Bitrate" class="rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 text-[11px] text-slate-200">
+            <label class="daw-switch px-3 py-2.5 flex cursor-pointer items-center justify-between gap-2 hover:border-white/15 transition">
+              <span class="inline-flex items-center gap-2">
+                <input id="chkCodecAware" type="checkbox" checked class="h-3.5 w-3.5" />
+                <span>Codec-Aware</span>
+              </span>
+              <select id="selMp3Bitrate" class="rounded border border-white/10 bg-[#05070b] px-1.5 py-0.5 text-[11px] text-slate-200">
                 <option value="320" selected>320k MP3</option>
                 <option value="128">128k MP3</option>
               </select>
             </label>
-            <label class="inline-flex cursor-pointer items-center gap-1.5">
-              <input id="chkReinforce" type="checkbox" checked class="h-3.5 w-3.5 rounded border-slate-600 bg-slate-800 text-violet-500" />
-              <span>Zayıf Sample Destekle (Katmanla)</span>
-            </label>
-            <label class="inline-flex cursor-pointer items-center gap-1.5">
-              <input id="chkHitAuto" type="checkbox" checked class="h-3.5 w-3.5 rounded border-slate-600 bg-slate-800 text-violet-500" />
-              <span>Vuruş Bazlı Hat Oto.</span>
-            </label>
-            <label class="inline-flex cursor-pointer items-center gap-1.5">
-              <input id="chkKickTune" type="checkbox" checked class="h-3.5 w-3.5 rounded border-slate-600 bg-slate-800 text-violet-500" />
+            <label class="daw-switch px-3 py-2.5 flex cursor-pointer items-center gap-2 hover:border-white/15 transition">
+              <input id="chkKickTune" type="checkbox" checked class="h-3.5 w-3.5" />
               <span>Kick→808 Nota Ayarı</span>
             </label>
-            <label class="inline-flex cursor-pointer items-center gap-1.5">
-              <input id="chkLoopReady" type="checkbox" class="h-3.5 w-3.5 rounded border-slate-600 bg-slate-800 text-violet-500" />
+            <label class="daw-switch px-3 py-2.5 flex cursor-pointer items-center gap-2 hover:border-white/15 transition">
+              <input id="chkReinforce" type="checkbox" checked class="h-3.5 w-3.5" />
+              <span>Zayıf Sample Destekle</span>
+            </label>
+            <label class="daw-switch px-3 py-2.5 flex cursor-pointer items-center gap-2 hover:border-white/15 transition">
+              <input id="chkHitAuto" type="checkbox" checked class="h-3.5 w-3.5" />
+              <span>Vuruş Bazlı Hat Oto.</span>
+            </label>
+            <label class="daw-switch px-3 py-2.5 flex cursor-pointer items-center gap-2 hover:border-white/15 transition">
+              <input id="chkLoopReady" type="checkbox" class="h-3.5 w-3.5" />
               <span>Loop-Hazır Export</span>
+            </label>
+            <label class="daw-switch px-3 py-2.5 flex cursor-pointer items-center gap-2 sm:col-span-2 lg:col-span-3 hover:border-cyan-400/30 transition">
+              <input id="chkSpatialAudio" type="checkbox" class="h-3.5 w-3.5" />
+              <span>Apple Music Uzamsal Ses (3D HRTF Binaural Sahne)</span>
             </label>
           </div>
         </div>
+      </div>
 
-        <div id="genreButtons" class="flex flex-wrap gap-1.5"></div>
-        <div class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-800 bg-slate-900/60 px-3 py-1.5">
-          <span id="selectedSubgenreBadge" class="text-xs font-bold text-violet-300">Seçili Alt-Genre: Trap</span>
-          <span id="genreDesc" class="text-[11px] text-slate-400"></span>
+      <!-- Sub-Tab 2: Channel Mixer, FX & Tone Macros -->
+      <div id="s3-channels" class="s3-panel hidden grid grid-cols-1 gap-4 lg:grid-cols-12">
+        <div class="ds-card p-5 lg:col-span-8 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h2 class="ds-section-label">Kanallar, Sahne Panı &amp; Efektler</h2>
+            <span class="text-[11px] text-slate-400">Kilitli kanala AI dokunmaz • Mono bas kilitli</span>
+          </div>
+          <div id="stemList" class="space-y-2 max-h-[420px] overflow-y-auto pr-1"></div>
         </div>
 
-        <div class="grid grid-cols-1 gap-2.5 sm:grid-cols-4 pt-1">
-          <div>
-            <label class="mb-1 block text-[11px] font-medium text-slate-400">Çıktı Modu</label>
-            <select id="selOutputMode" class="w-full rounded-lg border border-slate-700 bg-slate-900 px-2 py-2 text-xs text-white">
-              <option value="streaming_master">Streaming (-14 LUFS / -1 dBTP)</option>
-              <option value="mastered_beat">Mastered Beat (-9 LUFS)</option>
-              <option value="vocal_ready">Vokal-Hazır (-6 dBFS)</option>
-              <option value="hook_15s">15sn Hook Önizleme</option>
-            </select>
+        <div class="ds-card p-5 lg:col-span-4 space-y-3.5">
+          <h2 class="ds-section-label">Ton &amp; Karakter</h2>
+          <div class="grid grid-cols-1 gap-2">
+            <div>
+              <label class="mb-1 block text-[10px] font-medium text-slate-400">Analog Karakter</label>
+              <select id="selAnalog" class="w-full rounded-lg border border-white/10 bg-[#07090f] px-2.5 py-2 text-xs text-white">
+                <option value="console">Console (2. Harmonik)</option>
+                <option value="tape">Tape (Head-Bump)</option>
+                <option value="transformer">Transformer (Ağırlık)</option>
+                <option value="clean">Clean Digital</option>
+              </select>
+            </div>
+            <div class="ds-subcard px-3 py-2 flex items-center justify-between text-[11px]">
+              <span class="text-slate-400">Zevk Modeli</span>
+              <span class="mono text-[#b8a9ff] font-semibold" id="tasteModelStatus">Aktif</span>
+            </div>
+          </div>
+          <div id="macroContainer" class="space-y-2.5 pt-1"></div>
+          <div class="pt-1">
+            <div class="flex justify-between text-xs mb-1.5">
+              <span class="font-medium text-slate-300">Immersive Sahne</span>
+              <span id="immersiveVal" class="mono text-[#b8a9ff]">55%</span>
+            </div>
+            <input id="rngImmersive" type="range" min="0" max="100" step="1" value="55" class="w-full" />
           </div>
           <div>
-            <label class="mb-1 block text-[11px] font-medium text-slate-400">İzleme (Master'a Gömülmez)</label>
-            <select id="selTranslation" class="w-full rounded-lg border border-slate-700 bg-slate-900 px-2 py-2 text-xs text-white">
-              <option value="studio">Stüdyo Flat (Tam Bant)</option>
-              <option value="phone">Tek Kulak / Telefon Mono</option>
-              <option value="headphones">Kulaklık / HRTF İzleme</option>
-              <option value="car">Araba Sistemi</option>
-              <option value="club">Kulüp PA</option>
-            </select>
+            <div class="flex justify-between text-xs mb-1.5">
+              <span class="font-medium text-slate-300">Groove Kuvveti</span>
+              <span id="grooveStrengthVal" class="mono text-[#b8a9ff]">35%</span>
+            </div>
+            <input id="rngGroove" type="range" min="0" max="1" step="0.05" value="0.35" class="w-full" />
           </div>
-          <div>
-            <label class="mb-1 block text-[11px] font-medium text-slate-400">Beat Tape Modu</label>
-            <select id="selTapeMode" class="w-full rounded-lg border border-slate-700 bg-slate-900 px-2 py-2 text-xs text-white">
-              <option value="unique">Özgün Karakter (Seviye Uyumlu)</option>
-              <option value="unified">Tek Karakter (Aynı Ses)</option>
-            </select>
+          <div class="pt-2 border-t border-white/[0.06]">
+            <button id="btnExportDaw" class="ds-btn-ghost w-full rounded-lg px-3 py-2 text-xs font-semibold">DAW Otomasyon JSON İndir</button>
           </div>
-          <div>
-            <label class="mb-1 block text-[11px] font-medium text-slate-400">Preset</label>
-            <div class="flex gap-1.5">
-              <button id="btnSavePreset" class="flex-1 rounded-lg border border-slate-700 bg-slate-800 px-2 py-2 text-xs font-medium hover:bg-slate-700">Kaydet</button>
-              <button id="btnLoadPreset" class="flex-1 rounded-lg border border-slate-700 bg-slate-800 px-2 py-2 text-xs font-medium hover:bg-slate-700">Yükle</button>
+        </div>
+      </div>
+
+      <!-- Sub-Tab 3: Deep Analysis, Characters & DNA -->
+      <div id="s3-deep" class="s3-panel hidden space-y-4">
+        <div class="grid grid-cols-1 gap-4 lg:grid-cols-12">
+          <div class="ds-card p-4 lg:col-span-7 space-y-2.5">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <h2 class="ds-section-label">Üç Uzak Karakter (A/B/C) &amp; Producer DNA</h2>
+              <span id="dnaSamples" class="mono text-[11px] text-[#b8a9ff]">DNA: 0 seçim öğrenildi</span>
+            </div>
+            <div id="characterButtons" class="grid grid-cols-1 gap-2 sm:grid-cols-3"></div>
+            <div id="dnaBars" class="grid grid-cols-3 gap-2 pt-1 text-[10px] mono text-slate-400"></div>
+          </div>
+
+          <div class="ds-card p-4 lg:col-span-5 space-y-2.5">
+            <h2 class="ds-section-label">Kahraman Koruma &amp; Loop Yorgunluğu</h2>
+            <div class="ds-subcard p-2.5 flex items-center justify-between gap-2">
+              <div>
+                <div class="text-[11px] font-semibold text-white" id="heroReport">Kahraman: 808_Spin (808 glide), korundu.</div>
+                <div class="text-[10px] text-slate-400">Diğer kanallar dinamik EQ ile yol verir.</div>
+              </div>
+              <span class="rounded bg-amber-500/15 border border-amber-400/25 px-2 py-0.5 text-[10px] font-bold text-amber-300">KAHRAMAN</span>
+            </div>
+            <div class="grid grid-cols-2 gap-2 text-xs">
+              <div class="ds-subcard p-2.5">
+                <div class="text-[10px] text-slate-400">Loop Yorgunluğu</div>
+                <div class="mono font-bold text-emerald-400 mt-0.5"><span id="fatigueBefore">86</span> → <span id="fatigueAfter">64</span> / 100</div>
+              </div>
+              <div class="ds-subcard p-2.5">
+                <div class="flex justify-between text-[10px] text-slate-400 mb-1.5">
+                  <span>Varyasyon Bütçesi</span><span id="budgetVal" class="mono text-[#b8a9ff]">45%</span>
+                </div>
+                <input id="rngBudget" type="range" min="0" max="1" step="0.05" value="0.45" class="w-full" />
+              </div>
             </div>
           </div>
         </div>
+
+        <section class="ds-card p-4 space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.06] pb-2.5">
+            <div class="flex flex-wrap gap-1.5" id="tabButtons">
+              <button data-tab="shape" class="tab-btn ds-pill-active rounded-lg px-3 py-1.5 text-xs font-semibold">2D Şekil Haritası</button>
+              <button data-tab="spatial" class="tab-btn ds-pill-idle rounded-lg px-3 py-1.5 text-xs font-medium">Sahne &amp; Goniometre</button>
+              <button data-tab="advisor" class="tab-btn ds-pill-idle rounded-lg px-3 py-1.5 text-xs font-medium">Teşhis Danışmanı</button>
+              <button data-tab="masking" class="tab-btn ds-pill-idle rounded-lg px-3 py-1.5 text-xs font-medium">Masking Matrisi</button>
+              <button data-tab="sections" class="tab-btn ds-pill-idle rounded-lg px-3 py-1.5 text-xs font-medium">Bölüm Otomasyonu</button>
+              <button data-tab="why" class="tab-btn ds-pill-idle rounded-lg px-3 py-1.5 text-xs font-medium">Karar İzi &amp; QC</button>
+            </div>
+            <span id="qcBadge" class="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 mono text-[10px] font-semibold text-emerald-300">MONO KAPISI: GEÇTİ</span>
+          </div>
+
+          <div id="tab-shape" class="tab-panel grid grid-cols-1 gap-4 md:grid-cols-12">
+            <div class="md:col-span-6 flex flex-col items-center justify-center ds-subcard p-3">
+              <div class="mb-2 flex w-full justify-between text-[11px] font-semibold text-slate-400">
+                <span>2D Şekil Haritası (Sürükle-Bırak)</span>
+                <span class="mono text-[#b8a9ff]" id="shapeSelectedLabel">Seçili: 808_Spin</span>
+              </div>
+              <canvas id="shapeCanvas" width="380" height="240" class="rounded-xl border border-white/10 bg-[#04060a] cursor-crosshair max-w-full h-auto"></canvas>
+              <div class="mt-1.5 flex w-full justify-between text-[10px] text-slate-500 px-2">
+                <span>← Yuvarlak (Bouba)</span>
+                <span>Hafif ↓ / Ağır ↑</span>
+                <span>Keskin (Kiki) →</span>
+              </div>
+            </div>
+            <div class="md:col-span-6 space-y-3">
+              <div class="ds-subcard p-3 space-y-2">
+                <div class="text-xs font-bold text-slate-200">Bouba / Kiki Algısal Kalibrasyon</div>
+                <p class="text-[11px] text-slate-400">Tercih ettiğin şekil karakterine göre EQ/transient eğrisini kalibre et:</p>
+                <div class="grid grid-cols-2 gap-2">
+                  <button id="btnCalBouba" class="ds-btn-ghost rounded-lg px-3 py-2 text-xs font-semibold">● Bouba (Sıcak)</button>
+                  <button id="btnCalKiki" class="ds-btn-ghost rounded-lg px-3 py-2 text-xs font-semibold">✦ Kiki (Keskin)</button>
+                </div>
+              </div>
+              <div class="ds-subcard p-3 space-y-1.5 text-xs mono">
+                <div class="font-sans font-bold text-slate-300 mb-1">Seçili Kanal Şekil Profili</div>
+                <div id="shapeAxesReadout" class="grid grid-cols-2 gap-x-4 gap-y-1 text-[11px] text-slate-300"></div>
+              </div>
+            </div>
+          </div>
+
+          <div id="tab-spatial" class="tab-panel hidden grid grid-cols-1 gap-4 md:grid-cols-12">
+            <div class="md:col-span-4 flex flex-col items-center justify-center ds-subcard p-3">
+              <div class="mb-2 text-[11px] font-semibold text-slate-400">Goniometre / Vektörskop</div>
+              <canvas id="gonioCanvas" width="210" height="210" class="rounded-full border border-white/10 bg-[#04060a] max-w-full h-auto"></canvas>
+              <div class="mt-2 flex gap-4 text-[11px] mono text-slate-400">
+                <span>L/R: <strong id="lrBal" class="text-white">+0.1 dB</strong></span>
+                <span>Mono: <strong id="monoLoss" class="text-emerald-400">0.6 dB</strong></span>
+                <span>Bant: <strong id="bandMonoLoss" class="text-emerald-400">1.1 dB</strong></span>
+              </div>
+            </div>
+            <div class="md:col-span-5 space-y-2">
+              <div class="text-[11px] font-semibold text-slate-400">Bant Bazlı Genişlik Haritası</div>
+              <div id="bandWidthList" class="space-y-1.5"></div>
+            </div>
+            <div class="md:col-span-3 ds-subcard p-3 space-y-2 text-xs">
+              <div class="font-bold text-slate-300">Psikoakustik</div>
+              <div class="flex justify-between mono text-[11px]"><span>Sharpness:</span><span id="psySharp" class="text-[#b8a9ff]">1.42 acum</span></div>
+              <div class="flex justify-between mono text-[11px]"><span>Roughness:</span><span id="psyRough" class="text-[#b8a9ff]">0.68 asper</span></div>
+              <div class="flex justify-between mono text-[11px]"><span id="codecLabel">MP3 Telafi:</span><span id="codecCompVal" class="text-amber-300">+0.2 dB</span></div>
+              <div class="flex justify-between mono text-[11px]"><span>PLR:</span><span id="plrReadout" class="text-emerald-400">8.2 dB</span></div>
+              <div class="flex justify-between mono text-[11px]"><span>3dk Sertlik:</span><span id="fatigue3m" class="text-emerald-400">24/100</span></div>
+            </div>
+          </div>
+
+          <div id="tab-advisor" class="tab-panel hidden space-y-2.5">
+            <p class="text-xs text-slate-400">Sorunlar Mix ve Aranjman olarak ayrılır; güvenli olanlarda tek tuşla düzeltme uygulanır.</p>
+            <div id="advisorList" class="grid grid-cols-1 gap-2.5 md:grid-cols-2"></div>
+          </div>
+
+          <div id="tab-masking" class="tab-panel hidden space-y-3">
+            <p class="text-xs text-slate-400">Stem çiftleri arasındaki Bark/ERB çakışma yoğunluğu.</p>
+            <div id="maskingGrid" class="overflow-x-auto"></div>
+          </div>
+
+          <div id="tab-sections" class="tab-panel hidden space-y-3">
+            <p class="text-xs text-slate-400">Bölümlere göre parlaklık, oda boyutu ve gerilim-boşalım otomasyonu.</p>
+            <div id="sectionTimeline" class="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-6"></div>
+          </div>
+
+          <div id="tab-why" class="tab-panel hidden grid grid-cols-1 gap-4 md:grid-cols-2">
+            <div class="space-y-2">
+              <h3 class="ds-section-label">Karar İzi</h3>
+              <ul id="decisionLogList" class="space-y-1.5 text-xs text-slate-300 max-h-60 overflow-y-auto pr-1"></ul>
+            </div>
+            <div class="space-y-2">
+              <h3 class="ds-section-label">Mono-Önce Kapıları &amp; QC</h3>
+              <div id="qcDetails" class="ds-subcard p-3 text-xs space-y-1.5 mono"></div>
+            </div>
+          </div>
+        </section>
       </div>
+    </div>
 
-    </section>
-
-    <!-- 3 Characters & Producer DNA + Hero & Loop Fatigue Strip -->
-    <section class="grid grid-cols-1 gap-4 lg:grid-cols-12">
-      <div class="rounded-2xl border border-slate-800 bg-[#111520] p-4 lg:col-span-7 space-y-2.5">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <h2 class="text-xs font-bold uppercase tracking-wider text-slate-400">3. Üç Uzak Karakter (A/B/C) &amp; Öğrenen Producer DNA</h2>
-          <span id="dnaSamples" class="mono text-[11px] text-fuchsia-300">DNA: 0 seçim öğrenildi</span>
-        </div>
-        <div id="characterButtons" class="grid grid-cols-1 gap-2 sm:grid-cols-3"></div>
-        <div id="dnaBars" class="grid grid-cols-3 gap-2 pt-1 text-[10px] mono text-slate-400"></div>
-      </div>
-
-      <div class="rounded-2xl border border-slate-800 bg-[#111520] p-4 lg:col-span-5 space-y-2.5">
-        <h2 class="text-xs font-bold uppercase tracking-wider text-slate-400">4. Kahraman Koruma &amp; Loop Yorgunluğu</h2>
-        <div class="rounded-xl border border-amber-500/30 bg-amber-950/15 p-2.5 flex items-center justify-between gap-2">
+    <!-- STEP 4: Professional AI Arrangement & Before/After Preview -->
+    <div id="wizardStep4" class="wizard-step hidden space-y-4">
+      <div class="ds-card daw-rack-screws p-5 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.06] pb-3">
           <div>
-            <div class="text-[11px] font-bold text-amber-300" id="heroReport">Kahraman: 808_Spin (808 glide), korundu.</div>
-            <div class="text-[10px] text-slate-400">En belirgin şekil ona atandı; diğerleri dinamik EQ ile yol verir.</div>
+            <h2 class="text-base font-bold tracking-tight text-white">4. Profesyonel Aranje &amp; Yapay Zeka Önerileri</h2>
+            <p class="text-xs text-slate-400">Yapay zeka yalnızca gerekli gördüğü kanallar ve bar geçişleri için aranje hamleleri üretir. İstediklerini aç/kapat ve Önce/Sonra farkını canlı dinle.</p>
           </div>
-          <span class="rounded bg-amber-500/20 px-2 py-0.5 text-[10px] font-bold text-amber-300">KAHRAMAN</span>
+          <button type="button" id="btnRefreshArrAI" class="rounded-xl border border-[#7c5cff]/40 bg-[#7c5cff]/15 px-3 py-1.5 text-xs font-semibold text-[#b8a9ff] hover:bg-[#7c5cff]/25 transition">↻ Önerileri Yeniden Analiz Et</button>
         </div>
-        <div class="grid grid-cols-2 gap-2 text-xs">
-          <div class="rounded-xl bg-slate-900/80 p-2.5 border border-slate-800">
-            <div class="text-[10px] text-slate-400">Loop Yorgunluğu (Kimlik İçi)</div>
-            <div class="mono font-bold text-emerald-400 mt-0.5"><span id="fatigueBefore">86</span> → <span id="fatigueAfter">64</span> / 100</div>
-          </div>
-          <div class="rounded-xl bg-slate-900/80 p-2.5 border border-slate-800">
-            <div class="flex justify-between text-[10px] text-slate-400 mb-1">
-              <span>Varyasyon Bütçesi</span><span id="budgetVal" class="mono text-violet-300">45%</span>
+
+        <!-- Before / After Live Preview Player & Metrics -->
+        <div class="grid grid-cols-1 gap-4 lg:grid-cols-12">
+          <div class="lg:col-span-7 ds-subcard border-[#7c5cff]/25 p-4 space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="text-xs font-bold text-white">Önce / Sonra Aranje Önizleme Oynatıcısı</div>
+              <div class="inline-flex rounded-lg border border-white/10 bg-[#04060a] p-0.5 text-[11px] font-semibold">
+                <button type="button" id="btnArrPreviewBefore" class="rounded-md px-3 py-1 text-slate-400 hover:text-white transition">Önce (Ham/Düz)</button>
+                <button type="button" id="btnArrPreviewAfter" class="ds-pill-active rounded-md px-3 py-1">Sonra (Aranjeli)</button>
+              </div>
             </div>
-            <input id="rngBudget" type="range" min="0" max="1" step="0.05" value="0.45" class="w-full h-1.5 rounded bg-slate-800" />
+            <div class="flex items-center gap-3">
+              <button type="button" id="btnArrPlayToggle" class="ds-btn-primary rounded-xl px-4 py-2 text-xs font-bold">▶ Önizlemeyi Çal</button>
+              <div class="flex-1 space-y-1.5">
+                <div class="h-2 w-full overflow-hidden rounded-full bg-[#04060a] border border-white/[0.06]">
+                  <div id="arrPreviewProgress" class="h-full w-0 bg-gradient-to-r from-[#7c5cff] to-[#22d3ee] transition-all"></div>
+                </div>
+                <div class="flex justify-between text-[10px] mono text-slate-400">
+                  <span id="arrPreviewSectionLabel">Hazır (Bar 1–16 Aranje Simülasyonu)</span>
+                  <span id="arrPreviewModeTag" class="text-[#b8a9ff] font-bold">MOD: SONRA (ARANJELİ)</span>
+                </div>
+              </div>
+            </div>
+            <div id="arrTimelineGrid" class="grid grid-cols-4 gap-2 pt-1 text-[10px]"></div>
           </div>
-        </div>
-      </div>
-    </section>
 
-    <!-- Stems & Macros -->
-    <section class="grid grid-cols-1 gap-4 lg:grid-cols-12">
-      <div class="rounded-2xl border border-slate-800 bg-[#111520] p-4 lg:col-span-8 space-y-3">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <h2 class="text-xs font-bold uppercase tracking-wider text-slate-400">5. Kanallar, Şekil Çakışması &amp; Groove Koruması</h2>
-          <span class="text-[11px] text-slate-400">🔒 Kilitli kanallara AI dokunmaz • Çekirdek Mono kilitli</span>
-        </div>
-        <div id="stemList" class="space-y-2 max-h-[340px] overflow-y-auto pr-1"></div>
-      </div>
-
-      <div class="rounded-2xl border border-slate-800 bg-[#111520] p-4 lg:col-span-4 space-y-2.5">
-        <h2 class="text-xs font-bold uppercase tracking-wider text-slate-400">6. Makro Kontroller &amp; Immersive</h2>
-        <div class="grid grid-cols-2 gap-2 pb-1"><div><label class="mb-1 block text-[10px] font-medium text-slate-400">Analog Karakter</label><select id="selAnalog" class="w-full rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 text-xs text-white"><option value="console">Console (2. Harmonik)</option><option value="tape">Tape (Head-Bump)</option><option value="transformer">Transformer (Ağırlık)</option><option value="clean">Clean Digital</option></select></div><div class="rounded-lg bg-slate-900/80 border border-slate-800 p-1.5 text-[10px]"><div class="text-slate-400">Eşleşmiş Zevk Modeli</div><div class="mono text-fuchsia-300 font-bold" id="tasteModelStatus">Aktif (Kural + Zevk)</div></div></div>
-        <div id="macroContainer" class="space-y-2"></div>
-        <div>
-          <div class="flex justify-between text-xs mb-1">
-            <span class="font-medium text-fuchsia-300">Immersive Miktarı (0–100)</span>
-            <span id="immersiveVal" class="mono text-fuchsia-300">55%</span>
-          </div>
-          <input id="rngImmersive" type="range" min="0" max="100" step="1" value="55" class="w-full h-1.5 rounded-lg bg-slate-800 cursor-pointer" />
-        </div>
-        <div>
-          <div class="flex justify-between text-xs mb-1">
-            <span class="font-medium text-cyan-300">Referans Groove Kuvveti</span>
-            <span id="grooveStrengthVal" class="mono text-cyan-300">35%</span>
-          </div>
-          <input id="rngGroove" type="range" min="0" max="1" step="0.05" value="0.35" class="w-full h-1.5 rounded-lg bg-slate-800 cursor-pointer" />
-        </div>
-        <div class="pt-2 border-t border-slate-800 flex flex-wrap gap-2">
-          <button id="btnExportWav" class="flex-1 rounded-lg bg-slate-800 border border-slate-700 px-3 py-2 text-xs font-semibold hover:bg-slate-700">⬇ 24-bit WAV İndir</button>
-          <button id="btnExportDaw" class="flex-1 rounded-lg bg-slate-800 border border-slate-700 px-3 py-2 text-xs font-semibold hover:bg-slate-700">⬇ DAW Otomasyon JSON</button>
-        </div>
-      </div>
-    </section>
-
-    <!-- Analysis & Visuals Tabs -->
-    <section class="rounded-2xl border border-slate-800 bg-[#111520] p-4 space-y-4">
-      <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2">
-        <div class="flex flex-wrap gap-1.5" id="tabButtons">
-          <button data-tab="shape" class="tab-btn rounded-lg bg-violet-600 px-3 py-1.5 text-xs font-semibold text-white">2D Şekil Haritası &amp; Kalibrasyon</button>
-          <button data-tab="arrange" class="tab-btn rounded-lg bg-slate-800/80 px-3 py-1.5 text-xs font-semibold text-slate-300 hover:bg-slate-700">Aranje Zekâsı &amp; Röntgen</button>
-          <button data-tab="spatial" class="tab-btn rounded-lg bg-slate-800/80 px-3 py-1.5 text-xs font-semibold text-slate-300 hover:bg-slate-700">Sahne &amp; Goniometre</button>
-          <button data-tab="advisor" class="tab-btn rounded-lg bg-slate-800/80 px-3 py-1.5 text-xs font-semibold text-slate-300 hover:bg-slate-700">Teşhis Danışmanı</button>
-          <button data-tab="masking" class="tab-btn rounded-lg bg-slate-800/80 px-3 py-1.5 text-xs font-semibold text-slate-300 hover:bg-slate-700">Bark Masking Matrisi</button>
-          <button data-tab="sections" class="tab-btn rounded-lg bg-slate-800/80 px-3 py-1.5 text-xs font-semibold text-slate-300 hover:bg-slate-700">Bölüm Otomasyonu</button>
-          <button data-tab="why" class="tab-btn rounded-lg bg-slate-800/80 px-3 py-1.5 text-xs font-semibold text-slate-300 hover:bg-slate-700">Neden Bunu Yaptı? &amp; QC</button>
-        </div>
-        <span id="qcBadge" class="rounded-full bg-emerald-500/20 px-3 py-1 text-[11px] font-semibold text-emerald-300">MONO KAPISI: GEÇTİ (≤1.5dB / ≤2.0dB)</span>
-      </div>
-
-      <!-- Tab: 2D Shape Map & Bouba/Kiki Calibration -->
-      <div id="tab-shape" class="tab-panel grid grid-cols-1 gap-4 md:grid-cols-12">
-        <div class="md:col-span-6 flex flex-col items-center justify-center rounded-xl bg-slate-950/70 p-3 border border-slate-800/80">
-          <div class="mb-2 flex w-full justify-between text-[11px] font-semibold text-slate-400">
-            <span>2D Şekil Haritası (Sürükle-Bırak → EQ/Transient/Sat)</span>
-            <span class="mono text-cyan-300" id="shapeSelectedLabel">Seçili: 808_Spin</span>
-          </div>
-          <canvas id="shapeCanvas" width="380" height="240" class="rounded-xl border border-slate-800 bg-[#07090e] cursor-crosshair max-w-full h-auto"></canvas>
-          <div class="mt-1.5 flex w-full justify-between text-[10px] text-slate-500 px-2">
-            <span>← Yuvarlak (Bouba)</span>
-            <span>Hafif ↓ / Ağır ↑</span>
-            <span>Keskin (Kiki) →</span>
-          </div>
-        </div>
-        <div class="md:col-span-6 space-y-3">
-          <div class="rounded-xl bg-slate-900/80 p-3 border border-slate-800 space-y-2">
-            <div class="text-xs font-bold text-slate-200">Bouba / Kiki Algısal Kalibrasyon</div>
-            <p class="text-[11px] text-slate-400">Tercih ettiğiniz şekil karakterine göre hedef EQ/transient eğrisini kalibre edin:</p>
-            <div class="grid grid-cols-2 gap-2">
-              <button id="btnCalBouba" class="rounded-lg border border-violet-500/40 bg-violet-950/20 px-3 py-2 text-xs font-semibold text-violet-200 hover:bg-violet-900/40">● Bouba (Yuvarlak &amp; Sıcak)</button>
-              <button id="btnCalKiki" class="rounded-lg border border-amber-500/40 bg-amber-950/20 px-3 py-2 text-xs font-semibold text-amber-200 hover:bg-amber-900/40">✦ Kiki (Keskin &amp; Vurucu)</button>
+          <div class="lg:col-span-5 ds-subcard p-4 space-y-2.5">
+            <div class="text-xs font-bold text-white">Önce → Sonra Değişim Özeti</div>
+            <div id="arrBeforeAfterMetrics" class="grid grid-cols-2 gap-2 text-xs"></div>
+            <div class="rounded-lg bg-[#04060a] border border-white/[0.05] p-2.5 space-y-1">
+              <div class="text-[10px] font-bold uppercase tracking-wider text-emerald-300">Aktif Aranje Hamleleri</div>
+              <ul id="arrActiveChangesList" class="space-y-1 text-[11px] text-slate-300 max-h-24 overflow-y-auto"></ul>
             </div>
           </div>
-          <div class="rounded-xl bg-slate-900/80 p-3 border border-slate-800 space-y-1.5 text-xs mono">
-            <div class="font-sans font-bold text-slate-300 mb-1">Seçili Kanal Şekil Profili (Mono'da Kurulur)</div>
-            <div id="shapeAxesReadout" class="grid grid-cols-2 gap-x-4 gap-y-1 text-[11px] text-slate-300"></div>
-          </div>
-        </div>
-      </div>
-
-      
-      <!-- Tab: Arrangement Intelligence -->
-      <div id="tab-arrange" class="tab-panel hidden space-y-3">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <div class="flex flex-wrap items-center gap-2 text-xs">
-            <label class="text-slate-400">Müdahale Seviyesi:</label>
-            <select id="selArrLevel" class="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-xs text-white">
-              <option value="1">Sadece Seviye 1 (Sıfır Risk)</option>
-              <option value="2">Seviye 1–2 (Türetme Dahil)</option>
-              <option value="3">Seviye 1–3 (MIDI Dahil)</option>
-              <option value="4" selected>Hepsi (Seviye 1–4 + Kütüphane)</option>
-            </select>
-            <label class="text-slate-400 ml-2">Platform:</label>
-            <select id="selPlatform" class="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-xs text-white">
-              <option value="beat_store">Beat Store (Erken Hook + Loop)</option>
-              <option value="youtube_type">YouTube Type Beat (İlk 5sn)</option>
-              <option value="reels">Reels / TikTok (İlk 15sn)</option>
-            </select>
-          </div>
-          <span id="arrSurpriseNote" class="mono text-[11px] text-amber-300">Sürpriz Bütçesi: Her 16–32 bar'da 1 kontrollü kırılım</span>
         </div>
 
-        <div class="grid grid-cols-1 gap-3 md:grid-cols-12">
-          <div class="md:col-span-6 rounded-xl bg-slate-950/70 p-3 border border-slate-800 space-y-2">
+        <!-- AI Selective Channel Arrangement Cards -->
+        <div class="space-y-2">
+          <div class="flex items-center justify-between">
+            <h3 class="ds-section-label">Kanal Bazlı Seçici AI Önerileri (Yalnızca Gerekli Görülenler)</h3>
+            <span id="arrAiCountBadge" class="mono text-[11px] text-cyan-300">0 öneri aktif</span>
+          </div>
+          <div id="arrSmartCards" class="grid grid-cols-1 gap-3 md:grid-cols-2"></div>
+        </div>
+
+        <!-- Integrated Arrangement Density X-Ray & Platform Controls -->
+        <div class="ds-subcard p-4 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div class="flex flex-wrap items-center gap-2">
+              <label class="text-slate-400">Aranje Seviyesi:</label>
+              <select id="selArrLevel" class="rounded-lg border border-white/10 bg-[#05070b] px-2 py-1 text-xs text-white">
+                <option value="1">Seviye 1 (Akıllı Çıkarma)</option>
+                <option value="2">Seviye 1–2 (Türetme Dahil)</option>
+                <option value="3">Seviye 1–3 (MIDI Dahil)</option>
+                <option value="4" selected>Hepsi (Seviye 1–4 + Kütüphane)</option>
+              </select>
+              <label class="text-slate-400 ml-2">Platform:</label>
+              <select id="selPlatform" class="rounded-lg border border-white/10 bg-[#05070b] px-2 py-1 text-xs text-white">
+                <option value="beat_store">Beat Store (Erken Hook + Loop)</option>
+                <option value="youtube_type">YouTube Type Beat (İlk 5sn)</option>
+                <option value="reels">Reels / TikTok (İlk 15sn)</option>
+              </select>
+            </div>
+            <span id="arrSurpriseNote" class="mono text-[11px] text-amber-300">Sürpriz Bütçesi: Her 16–32 bar'da 1 kontrollü kırılım</span>
+          </div>
+          <div class="rounded-xl bg-[#04060a] p-3 border border-white/[0.05] space-y-2">
             <div class="flex justify-between text-[11px] font-semibold text-slate-300">
               <span>Bar Bazında Yoğunluk &amp; Sıkılma Noktaları (8+ Bar Kırmızı)</span>
               <span class="mono text-rose-400" id="boredomAlert">Bar 9–16 Sabit (Sıkılma Riski)</span>
@@ -440,97 +869,59 @@
             <div id="arrDensityBars" class="grid grid-cols-8 gap-1 pt-1"></div>
             <div class="text-[10px] text-slate-400 pt-1" id="arrGapsNote">Frekans/Şekil Boşluğu: 300 Hz kalabalık, 6 kHz+ boş (Keskin &amp; Hafif katman açık).</div>
           </div>
-          <div class="md:col-span-6 space-y-2">
-            <div class="text-[11px] font-semibold text-slate-300">Aranje Önerileri (Onayda Mix &amp; Mono Kapısı Otomatik Yenilenir)</div>
-            <div id="arrSuggestionsList" class="space-y-1.5 max-h-48 overflow-y-auto pr-1"></div>
-          </div>
+          <div id="arrSuggestionsList" class="hidden"></div>
         </div>
       </div>
-
-      <!-- Tab: Spatial & Goniometer -->
-      <div id="tab-spatial" class="tab-panel hidden grid grid-cols-1 gap-4 md:grid-cols-12">
-        <div class="md:col-span-4 flex flex-col items-center justify-center rounded-xl bg-slate-950/70 p-3 border border-slate-800/80">
-          <div class="mb-2 text-[11px] font-semibold text-slate-400">Goniometre / Vektörskop</div>
-          <canvas id="gonioCanvas" width="210" height="210" class="rounded-full border border-slate-800 bg-[#07090e] max-w-full h-auto"></canvas>
-          <div class="mt-2 flex gap-4 text-[11px] mono text-slate-400">
-            <span>L/R: <strong id="lrBal" class="text-white">+0.1 dB</strong></span><span>Toplam Mono: <strong id="monoLoss" class="text-emerald-400">0.6 dB</strong></span>
-            <span>Bant Max: <strong id="bandMonoLoss" class="text-emerald-400">1.1 dB</strong></span>
-          </div>
-        </div>
-        <div class="md:col-span-5 space-y-2">
-          <div class="text-[11px] font-semibold text-slate-400">Bant Bazlı Genişlik Haritası &amp; Hipnotik Hareket</div>
-          <div id="bandWidthList" class="space-y-1.5"></div>
-        </div>
-        <div class="md:col-span-3 rounded-xl bg-slate-900/75 p-3 border border-slate-800 space-y-2 text-xs">
-          <div class="font-bold text-slate-300">Psikoakustik &amp; Mikro-Doku</div>
-          <div class="flex justify-between mono text-[11px]"><span>Sharpness:</span><span id="psySharp" class="text-violet-300">1.42 acum</span></div>
-          <div class="flex justify-between mono text-[11px]"><span>Roughness:</span><span id="psyRough" class="text-fuchsia-300">0.68 asper</span></div>
-          <div class="flex justify-between mono text-[11px]"><span>Hipnotik Mod:</span><span class="text-cyan-300">0.12 Hz (Sabit Mono)</span></div>
-          <div class="flex justify-between mono text-[11px]"><span id="codecLabel">320k MP3 Telafi:</span><span id="codecCompVal" class="text-amber-300">+0.2 dB @62Hz</span></div>
-          <div class="flex justify-between mono text-[11px]"><span>Çok Aşamalı PLR:</span><span id="plrReadout" class="text-emerald-400">8.2 dB (Hasarsız)</span></div>
-          <div class="flex justify-between mono text-[11px]"><span>3dk Sertlik (2-5k):</span><span id="fatigue3m" class="text-emerald-400">24/100 (Rahat)</span></div>
-          <div class="flex justify-between mono text-[11px]"><span>Faz Rotasyonu:</span><span class="text-cyan-300">+1.1 dB Headroom</span></div>
-        </div>
-      </div>
-
-      <!-- Tab: Diagnostic Advisor -->
-      <div id="tab-advisor" class="tab-panel hidden space-y-2.5">
-        <p class="text-xs text-slate-400">Sorunlar "Mix ile Çözülür" ve "Aranjman Sorunu" olarak ayrılır. Güvenli olanlarda tek tuşla düzeltme uygulanır.</p>
-        <div id="advisorList" class="grid grid-cols-1 gap-2.5 md:grid-cols-2"></div>
-      </div>
-
-      <!-- Tab: Bark Masking Matrix -->
-      <div id="tab-masking" class="tab-panel hidden space-y-3">
-        <p class="text-xs text-slate-400">Stem çiftleri arasındaki Bark/ERB çakışma yoğunluğu. Kahraman elemanın bantlarında diğer kanallar dinamik EQ ile yol verir.</p>
-        <div id="maskingGrid" class="overflow-x-auto"></div>
-      </div>
-
-      <!-- Tab: Section Automation & Space Journey -->
-      <div id="tab-sections" class="tab-panel hidden space-y-3">
-        <p class="text-xs text-slate-400">Bölümlere göre ışık/parlaklık paleti, oda boyutu/pre-delay mekân yolculuğu ve gerilim-boşalım otomasyonu.</p>
-        <div id="sectionTimeline" class="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-6"></div>
-      </div>
-
-      <!-- Tab: Decision Trace & QC -->
-      <div id="tab-why" class="tab-panel hidden grid grid-cols-1 gap-4 md:grid-cols-2">
-        <div class="space-y-2">
-          <h3 class="text-xs font-bold uppercase text-slate-400">Karar İzi ("Neden" Etiketli • Beğenmedim ile Geri Al)</h3>
-          <ul id="decisionLogList" class="space-y-1.5 text-xs text-slate-300 max-h-60 overflow-y-auto pr-1"></ul>
-        </div>
-        <div class="space-y-2">
-          <h3 class="text-xs font-bold uppercase text-slate-400">Mono-Önce Kapıları, Tek Kulak &amp; Null Testi</h3>
-          <div id="qcDetails" class="rounded-xl bg-slate-900/80 p-3 text-xs space-y-1.5 mono"></div>
-        </div>
-      </div>
-    </section>
     </div>
 
-    <!-- STEP 4: Review & Run Auto-Mix / Master -->
-    <div id="wizardStep4" class="wizard-step hidden space-y-4">
-      <div class="rounded-2xl border border-slate-800 bg-[#111520] p-6 space-y-5">
+    <!-- STEP 5: Review & Run Auto-Mix / Master -->
+    <div id="wizardStep5" class="wizard-step hidden space-y-4">
+      <div class="ds-card daw-rack-screws p-6 space-y-5">
         <div class="space-y-1">
-          <h2 class="text-base font-extrabold text-white">4. İşlemeye Hazır</h2>
+          <div class="ds-section-label text-[#b8a9ff]">Final İşleme Konsolu</div>
+          <h2 class="text-lg font-bold tracking-tight text-white">5. İşlemeye Hazır</h2>
           <p class="text-xs text-slate-400">Seçimlerini kontrol et ve işlemi başlat. İşlem bitince son hal önizleme, AI düzeltme asistanı ve ZIP indirme açılacak.</p>
         </div>
-        <div class="grid grid-cols-2 gap-3 sm:grid-cols-4 rounded-xl border border-slate-800 bg-slate-900/70 p-4 text-xs">
-          <div><div class="text-[10px] text-slate-400">Çalışma Modu</div><div id="sumMode" class="font-bold text-violet-300 mt-0.5">Mix + Mastering</div></div>
-          <div><div class="text-[10px] text-slate-400">Yüklenen Dosya</div><div id="sumFiles" class="font-bold text-white mt-0.5">0 dosya</div></div>
-          <div><div class="text-[10px] text-slate-400">Seçili Alt-Genre</div><div id="sumGenre" class="font-bold text-cyan-300 mt-0.5">Trap</div></div>
-          <div><div class="text-[10px] text-slate-400">Çıktı &amp; MP3</div><div id="sumOutput" class="font-bold text-emerald-300 mt-0.5">Streaming • 320k</div></div>
+
+        <div class="ds-subcard grid grid-cols-2 gap-3 sm:grid-cols-4 p-4 text-xs">
+          <div><div class="text-[10px] text-slate-500 uppercase tracking-wider">Çalışma Modu</div><div id="sumMode" class="font-bold text-[#b8a9ff] mt-0.5">Mix + Mastering</div></div>
+          <div><div class="text-[10px] text-slate-500 uppercase tracking-wider">Yüklenen Dosya</div><div id="sumFiles" class="font-bold text-white mt-0.5">0 dosya</div></div>
+          <div><div class="text-[10px] text-slate-500 uppercase tracking-wider">Seçili Alt-Genre</div><div id="sumGenre" class="font-bold text-cyan-300 mt-0.5">Trap</div></div>
+          <div><div class="text-[10px] text-slate-500 uppercase tracking-wider">Çıktı &amp; MP3</div><div id="sumOutput" class="font-bold text-emerald-300 mt-0.5">Streaming • 320k</div></div>
         </div>
+
+        <!-- Pre-Mix AI Assistant -->
+        <div class="ds-subcard border-[#7c5cff]/25 p-4 space-y-2.5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span class="text-xs font-bold text-[#b8a9ff]">Çıktı Öncesi Yapay Zeka İstek Asistanı</span>
+            <span class="text-[11px] text-slate-400">Mikse başlamadan önce özel isteğini yaz</span>
+          </div>
+          <div class="flex flex-wrap gap-1.5">
+            <button type="button" class="pre-ai-chip ds-btn-ghost rounded-md px-2.5 py-1 text-[11px]" data-msg="Bas ve 808 biraz sönük, telefon hoparlöründe de net duyulsun">808 telefonda duyulsun</button>
+            <button type="button" class="pre-ai-chip ds-btn-ghost rounded-md px-2.5 py-1 text-[11px]" data-msg="Vokal daha önde ve kristal netliğinde olsun">Vokal öne çıksın</button>
+            <button type="button" class="pre-ai-chip ds-btn-ghost rounded-md px-2.5 py-1 text-[11px]" data-msg="Kick daha sert vursun">Kick daha sert vursun</button>
+            <button type="button" class="pre-ai-chip ds-btn-ghost rounded-md px-2.5 py-1 text-[11px]" data-msg="Mix daha geniş ve sıcak olsun">Daha geniş &amp; sıcak</button>
+          </div>
+          <div class="flex gap-2">
+            <input id="preAiInput" type="text" placeholder="Örn: Jersey club bass biraz sönük, telefon hoparlöründe de duyulsun..." class="flex-1 rounded-lg border border-white/10 bg-[#05070b] px-3 py-2 text-xs text-slate-200 placeholder-slate-500" />
+            <button id="btnPreAiSend" type="button" class="ds-btn-primary rounded-lg px-4 py-2 text-xs font-bold">Ön Ayara Uygula</button>
+          </div>
+          <div id="preAiStatus" class="hidden rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-[11px] text-emerald-300"></div>
+        </div>
+
         <div class="flex justify-center pt-1">
-          <button id="btnAutoMix" class="w-full sm:w-auto rounded-xl bg-gradient-to-r from-violet-600 to-fuchsia-600 px-8 py-3.5 text-sm font-extrabold text-white shadow-xl shadow-violet-600/30 hover:from-violet-500 hover:to-fuchsia-500 transition">
-            ⚡ İşlemi Başlat (Mix &amp; Master)
+          <button id="btnAutoMix" class="ds-btn-primary w-full sm:w-auto rounded-xl px-9 py-3.5 text-sm font-bold tracking-tight">
+            İşlemi Başlat (Mix &amp; Master)
           </button>
         </div>
       </div>
     </div>
 
-    <!-- Classic PC Previous / Next Bar -->
-    <div class="flex items-center justify-between rounded-2xl border border-slate-800 bg-[#111520] px-4 py-3">
-      <button type="button" id="btnWizardPrev" class="rounded-lg border border-slate-700 bg-slate-800 px-4 py-2 text-xs font-semibold text-slate-200 hover:bg-slate-700 disabled:opacity-40">← Önceki</button>
-      <span id="wizardStepLabel" class="mono text-[11px] text-slate-400">Adım 1 / 4</span>
-      <button type="button" id="btnWizardNext" class="rounded-lg bg-violet-600 px-5 py-2 text-xs font-bold text-white hover:bg-violet-500 disabled:opacity-40">İleri →</button>
+    <!-- Console Navigation Bar -->
+    <div class="ds-card flex items-center justify-between px-4 py-3">
+      <button type="button" id="btnWizardPrev" class="ds-btn-ghost rounded-lg px-4 py-2 text-xs font-semibold disabled:opacity-40">← Önceki</button>
+      <span id="wizardStepLabel" class="mono text-[11px] text-slate-400">Adım 1 / 5</span>
+      <button type="button" id="btnWizardNext" class="ds-btn-primary rounded-lg px-5 py-2 text-xs font-bold disabled:opacity-40">İleri →</button>
     </div>
   </main>
 
@@ -799,6 +1190,320 @@
       }
     };
 
+    const OUTPUT_MODES = {
+      streaming_master: { label: 'Streaming', lufs: -14.0, peak: -1.0 },
+      apple_spatial:    { label: 'Apple Uzamsal Ses', lufs: -18.0, peak: -1.0 },
+      mastered_beat:    { label: 'Mastered Beat', lufs: -9.0, peak: -1.0 },
+      vocal_ready:      { label: 'Vokal-Hazır', lufs: -18.5, peak: -6.0 },
+      hook_15s:         { label: '15sn Hook Önizleme', lufs: -14.0, peak: -1.0 },
+    };
+
+    const CHANNEL_FX_CATALOG = [
+      { key: 'autoPan', label: 'Auto-Pan (Hareket)', icon: '↔️', desc: 'Sağdan sola ritmik veya hipnotik hareket ekler.' },
+      { key: 'reverb', label: 'Reverb / Alan', icon: '🏛️', desc: 'Role uygun Plate/Hall derinliği (alt frekanslar temiz).' },
+      { key: 'delay', label: 'Tempo Delay', icon: '🔁', desc: 'BPM senkronlu Stereo/Ping-Pong yankı.' },
+      { key: 'saturation', label: 'Analog Saturation', icon: '🔥', desc: 'Sıcak 2./3. harmonik doygunluk ve yoğunluk.' },
+      { key: 'widener', label: 'Stereo Widener', icon: '🌌', desc: 'Mono-güvenli M/S stereo genişletme.' },
+      { key: 'sidechain', label: 'Sidechain Pump', icon: '💓', desc: 'Kick vuruşuna göre ritmik nefes alma.' },
+      { key: 'lofiFilter', label: 'Lo-Fi / Telefon Filtresi', icon: '📻', desc: '300Hz–3.4kHz vintage bant karakteri.' },
+    ];
+
+    function getRoleEffectProfile(role, fxKey) {
+      const isLow = ['kick','808','sub_bass','reese_bass','synth_bass','bass_guitar','bass'].includes(role);
+      const isDrum = ['snare','clap','hat','cymbal','tom','perc','drum_loop'].includes(role);
+      const isPad = ['pad','strings','choir','fx'].includes(role);
+      const isVox = ['vocal_lead','vocal_harmony','vocal_sample'].includes(role);
+
+      if (fxKey === 'autoPan') {
+        if (isLow) return { amount: 0, note: 'Alt frekans/faz güvenliği için Kick & Bas kanallarında kapalı tutulur (%0).' };
+        if (role === 'hat' || role === 'perc') return { amount: 22, note: 'Dar ritmik hareket (%22, >300Hz) — groove merkezini bozmaz.' };
+        if (isPad) return { amount: 42, note: 'Yavaş hipnotik drift (0.15 Hz, %42) — atmosferi canlandırır.' };
+        return { amount: 25, note: 'Hafif üst-bant stereo hareket (%25).' };
+      }
+      if (fxKey === 'reverb') {
+        if (isLow) return { amount: 4, note: 'Altları çamurlaştırmamak için yalnızca >220Hz %4 çok kısa oda.' };
+        if (role === 'snare' || role === 'clap') return { amount: 24, note: 'Tok Plate Reverb (%24, 18ms pre-delay, 250Hz HPF).' };
+        if (role === 'hat' || role === 'perc') return { amount: 12, note: 'Sıkı kısa oda (%12, 400Hz HPF).' };
+        if (isPad || isVox) return { amount: 40, note: 'Zengin Hall derinliği (%40, 280Hz HPF, vokal cebi korumalı).' };
+        return { amount: 22, note: 'Dengeli stüdyo ambiyansı (%22, 240Hz HPF).' };
+      }
+      if (fxKey === 'delay') {
+        if (isLow || role === 'kick') return { amount: 0, note: 'Bas/Kick netliğini korumak için Delay uygulanmaz (%0).' };
+        if (isVox) return { amount: 26, note: '1/4 & 1/8 Stereo Throw (%26, 350Hz-4kHz bant filtreli).' };
+        if (isPad) return { amount: 28, note: '1/4 Ping-Pong derinlik (%28).' };
+        return { amount: 18, note: '1/8 Dotted hafif alan yankısı (%18).' };
+      }
+      if (fxKey === 'saturation') {
+        if (role === '808' || role.includes('bass')) return { amount: 38, note: 'Sıcak 2./3. harmonik Grit (%38) — küçük hoparlörde duyulabilirlik.' };
+        if (role === 'kick' || role === 'snare') return { amount: 24, note: 'Tape Punch doygunluğu (%24).' };
+        return { amount: 16, note: 'Yumuşak Console tüp sıcaklığı (%16).' };
+      }
+      if (fxKey === 'widener') {
+        if (isLow) return { amount: 10, note: '<120Hz tamamen MONO kalır; yalnızca üst harmonik %10 açılır.' };
+        if (isPad) return { amount: 40, note: 'Geniş M/S açılımı (+%40, korelasyon kapısı aktif).' };
+        if (isDrum) return { amount: 18, note: 'Kontrollü üst-bant genişliği (+%18).' };
+        return { amount: 24, note: 'Dengeli sahne genişlemesi (+%24).' };
+      }
+      if (fxKey === 'sidechain') {
+        if (role === 'kick') return { amount: 0, note: 'Kick ana tetikleyicidir (kendi kendine uygulanmaz).' };
+        if (role === '808' || role.includes('bass')) return { amount: 55, note: 'Kick darbesine göre %55 temiz alt-bas ducking.' };
+        if (isPad) return { amount: 36, note: 'Ritmik nefes ve groove pompası (%36).' };
+        return { amount: 22, note: 'Hafif transient açılımı (%22).' };
+      }
+      return { amount: isLow ? 15 : 65, note: isLow ? 'Altlar korunarak hafif vintage karakter (%15).' : '300Hz–3.4kHz Lo-Fi / Telefon karakteri (%65).' };
+    }
+
+    function computeAutoStagePans() {
+      const stems = state.stems || [];
+      let hatIdx = 0, percIdx = 0, melIdx = 0;
+      const melRoles = new Set(['piano','keys','synth','lead','arp','pluck','bell','guitar_clean','guitar_heavy','flute_woodwind','ethnic','melody']);
+      stems.forEach(st => {
+        if (st.panManual) return;
+        let pan = 0;
+        if (st.role === 'hat') { pan = (hatIdx % 2 === 0) ? 14 : -14; hatIdx++; }
+        else if (['perc','tom','cymbal'].includes(st.role)) { pan = (percIdx % 2 === 0) ? -20 : 20; percIdx++; }
+        else if (st.role === 'clap') { pan = 4; }
+        else if (melRoles.has(st.role)) {
+          const offsets = [-16, 16, -24, 24];
+          pan = offsets[melIdx % offsets.length];
+          melIdx++;
+        }
+        st.panPct = pan;
+      });
+    }
+
+    function getDefaultMixOptsForRole(role) {
+      if (role === 'kick') return { punch: 72, subTight: true, scTrigger: true, monoLock: true };
+      if (['808','sub_bass','reese_bass','synth_bass','bass_guitar','bass'].includes(role)) return { grit: 45, monoSub: true, scDuck: 55, upperHarm: true };
+      if (['snare','clap'].includes(role)) return { snap: 62, body: 40, room: 20 };
+      if (['hat','cymbal','perc','tom'].includes(role)) return { air: 56, deHarsh: true };
+      if (['pad','strings','choir'].includes(role)) return { width: 122, vocalPocket: true, scPump: false };
+      if (['vocal_lead','vocal_harmony','vocal_sample'].includes(role)) return { deEss: true, presence: 65, comp: 60, air: 45 };
+      if (['fx','drum_loop'].includes(role)) return { transient: 50, lowCut: true };
+      return { width: 108, warmth: 45, lowCut: true };
+    }
+
+    function renderRoleMixControlsHtml(st) {
+      if (!st.mixOpts) st.mixOpts = getDefaultMixOptsForRole(st.role);
+      if (!st.fxChoices) st.fxChoices = {};
+      const o = st.mixOpts;
+      const pan = st.panPct || 0;
+      const panLabel = pan === 0 ? 'Merkez (C)' : (pan > 0 ? `${pan}% Sağ` : `${Math.abs(pan)}% Sol`);
+      const activeFxCount = Object.values(st.fxChoices).filter(Boolean).length;
+
+      const tog = (key, label, val) => `<label class="inline-flex cursor-pointer items-center gap-1 rounded border ${val ? 'border-violet-500/50 bg-violet-500/15 text-violet-200' : 'border-slate-700 bg-slate-900 text-slate-400'} px-2 py-0.5 text-[10px]"><input type="checkbox" data-mix-tog="${key}" data-id="${st.id}" ${val ? 'checked' : ''} class="hidden" /><span>${val ? '✓ ' : ''}${label}</span></label>`;
+      const rng = (key, label, val, min=0, max=100, unit='%') => `<div class="flex items-center gap-1.5 text-[10px]"><span class="text-slate-400 whitespace-nowrap">${label}:</span><input type="range" min="${min}" max="${max}" value="${val}" data-mix-rng="${key}" data-id="${st.id}" class="w-16 h-1 bg-slate-800 rounded cursor-pointer" /><span class="mono text-cyan-300 w-8">${val}${unit}</span></div>`;
+
+      let roleSpecific = '';
+      if (st.role === 'kick') roleSpecific = rng('punch','Punch',o.punch) + tog('subTight','30Hz Sıkı Alt',o.subTight) + tog('scTrigger','808 Sidechain',o.scTrigger) + tog('monoLock','<120Hz Mono',o.monoLock);
+      else if (['808','sub_bass','reese_bass','synth_bass','bass_guitar','bass'].includes(st.role)) roleSpecific = rng('grit','Grit/Sat',o.grit) + rng('scDuck','Kick Duck',o.scDuck) + tog('monoSub','Sub Mono',o.monoSub) + tog('upperHarm','Üst Harmonik',o.upperHarm);
+      else if (['snare','clap'].includes(st.role)) roleSpecific = rng('snap','Crack/Snap',o.snap) + rng('body','200Hz Gövde',o.body) + rng('room','Room',o.room);
+      else if (['hat','cymbal','perc','tom'].includes(st.role)) roleSpecific = rng('air','Air 10k+',o.air) + tog('deHarsh','De-Harsh 6k',o.deHarsh);
+      else if (['pad','strings','choir'].includes(st.role)) roleSpecific = rng('width','Genişlik',o.width,50,150) + tog('vocalPocket','Vokal Cebi',o.vocalPocket) + tog('scPump','SC Pump',o.scPump);
+      else if (['vocal_lead','vocal_harmony','vocal_sample'].includes(st.role)) roleSpecific = tog('deEss','De-Ess',o.deEss) + rng('presence','Presence',o.presence) + rng('comp','Kompresyon',o.comp) + rng('air','Air',o.air);
+      else if (['fx','drum_loop'].includes(st.role)) roleSpecific = rng('transient','Transient',o.transient) + tog('lowCut','Low-Cut 100Hz',o.lowCut);
+      else roleSpecific = rng('width','Stereo Alan',o.width,50,150) + rng('warmth','Tape Sıcaklık',o.warmth) + tog('lowCut','Low-Cut 120Hz',o.lowCut);
+
+      const panCtrl = `<div class="flex items-center gap-1.5 text-[10px] rounded border border-slate-800 bg-slate-950/70 px-2 py-0.5"><span class="text-emerald-300 font-semibold">📍 Sahne:</span><input type="range" min="-40" max="40" value="${pan}" data-mix-pan="${st.id}" class="w-16 h-1 bg-slate-800 rounded cursor-pointer" /><span class="mono text-emerald-300 w-16">${panLabel}</span></div>`;
+      const fxBtn = `<button type="button" data-open-fx="${st.id}" class="rounded-lg border ${activeFxCount ? 'border-fuchsia-500/60 bg-fuchsia-500/20 text-fuchsia-200 font-bold' : 'border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700'} px-2.5 py-0.5 text-[10px]">✨ Efektler${activeFxCount ? ` (${activeFxCount})` : ''}</button>`;
+
+      return panCtrl + roleSpecific + fxBtn;
+    }
+
+    let fxPrevCtx = null, fxPrevPlaying = false, fxPrevMode = 'after', fxPrevStemId = null, fxPrevTimer = null;
+    let fxDryGain = null, fxWetGain = null;
+
+    function stopFxChannelPreview() {
+      fxPrevPlaying = false;
+      if (fxPrevTimer) { clearInterval(fxPrevTimer); fxPrevTimer = null; }
+      if (fxPrevCtx) { try { fxPrevCtx.close(); } catch {} fxPrevCtx = null; }
+      fxDryGain = null; fxWetGain = null;
+      const b = document.getElementById('btnFxPreviewPlay');
+      const st = document.getElementById('fxPreviewStatus');
+      if (b) b.textContent = '▶ Kanalı Dinle';
+      if (st) st.textContent = 'Hazır';
+    }
+
+    function updateFxPreviewRouting() {
+      if (!fxPrevCtx || !fxDryGain || !fxWetGain) return;
+      const now = fxPrevCtx.currentTime;
+      const isAfter = fxPrevMode === 'after';
+      fxDryGain.gain.setTargetAtTime(isAfter ? 0.0 : 1.0, now, 0.03);
+      fxWetGain.gain.setTargetAtTime(isAfter ? 1.0 : 0.0, now, 0.03);
+    }
+
+    async function startFxChannelPreview(stemId) {
+      stopFxChannelPreview();
+      const idx = state.stems.findIndex(x => x.id === stemId);
+      const st = state.stems[idx];
+      const file = (state.uploadedFiles || [])[idx] || (state.uploadedFiles || [])[0];
+      if (!st || !file) { showToast('Önizleme için önce ses dosyası yükleyin.'); return; }
+
+      const AC = window.AudioContext || window.webkitAudioContext;
+      fxPrevCtx = new AC();
+      if (fxPrevCtx.state === 'suspended') { try { await fxPrevCtx.resume(); } catch {} }
+
+      const btn = document.getElementById('btnFxPreviewPlay');
+      const statusEl = document.getElementById('fxPreviewStatus');
+      if (btn) btn.textContent = '⏳ Yükleniyor...';
+
+      state.decodedStemMap = state.decodedStemMap || {};
+      let buf = state.decodedStemMap[st.id];
+      if (!buf) {
+        try {
+          buf = await fxPrevCtx.decodeAudioData(await file.arrayBuffer());
+          state.decodedStemMap[st.id] = buf;
+        } catch {
+          stopFxChannelPreview();
+          showToast('Kanal sesi çözümlenemedi.');
+          return;
+        }
+      }
+
+      const src = fxPrevCtx.createBufferSource();
+      src.buffer = buf;
+      src.loop = true;
+
+      fxDryGain = fxPrevCtx.createGain();
+      fxWetGain = fxPrevCtx.createGain();
+      src.connect(fxDryGain);
+      fxDryGain.connect(fxPrevCtx.destination);
+
+      // Wet chain reflecting static pan + selected role-tailored effects
+      let tailNode = fxPrevCtx.createGain();
+      src.connect(tailNode);
+
+      const fx = st.fxChoices || {};
+      if (fx.lofiFilter) {
+        const bp = fxPrevCtx.createBiquadFilter();
+        bp.type = 'bandpass';
+        bp.frequency.value = 1250;
+        bp.Q.value = 0.9;
+        tailNode.connect(bp);
+        tailNode = bp;
+      }
+      if (fx.saturation) {
+        const prof = getRoleEffectProfile(st.role, 'saturation');
+        const ws = fxPrevCtx.createWaveShaper();
+        const k = 1 + (prof.amount / 100) * 18;
+        const curve = new Float32Array(256);
+        for (let i = 0; i < 256; i++) {
+          const x = (i * 2) / 256 - 1;
+          curve[i] = ((1 + k) * x) / (1 + k * Math.abs(x));
+        }
+        ws.curve = curve;
+        tailNode.connect(ws);
+        tailNode = ws;
+      }
+
+      const wetBus = fxPrevCtx.createGain();
+      tailNode.connect(wetBus);
+
+      if (fx.reverb) {
+        const prof = getRoleEffectProfile(st.role, 'reverb');
+        if (prof.amount > 0) {
+          const irLen = Math.floor(fxPrevCtx.sampleRate * 1.1);
+          const ir = fxPrevCtx.createBuffer(2, irLen, fxPrevCtx.sampleRate);
+          for (let ch = 0; ch < 2; ch++) {
+            const d = ir.getChannelData(ch);
+            for (let i = 0; i < irLen; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-3.5 * i / irLen);
+          }
+          const conv = fxPrevCtx.createConvolver();
+          conv.buffer = ir;
+          const hpf = fxPrevCtx.createBiquadFilter();
+          hpf.type = 'highpass'; hpf.frequency.value = 260;
+          const revGain = fxPrevCtx.createGain();
+          revGain.gain.value = (prof.amount / 100) * 0.75;
+          tailNode.connect(hpf); hpf.connect(conv); conv.connect(revGain); revGain.connect(wetBus);
+        }
+      }
+
+      if (fx.delay) {
+        const prof = getRoleEffectProfile(st.role, 'delay');
+        if (prof.amount > 0) {
+          const bpm = state.bpm || 140;
+          const dly = fxPrevCtx.createDelay(2.0);
+          dly.delayTime.value = Math.min(1.5, (60 / bpm) * 0.75);
+          const fb = fxPrevCtx.createGain();
+          fb.gain.value = 0.28;
+          const dlyGain = fxPrevCtx.createGain();
+          dlyGain.gain.value = (prof.amount / 100) * 0.65;
+          tailNode.connect(dly); dly.connect(fb); fb.connect(dly); dly.connect(dlyGain); dlyGain.connect(wetBus);
+        }
+      }
+
+      let outNode = wetBus;
+      if (fxPrevCtx.createStereoPanner) {
+        const panner = fxPrevCtx.createStereoPanner();
+        panner.pan.value = Math.max(-0.45, Math.min(0.45, (st.panPct || 0) / 100));
+        if (fx.autoPan) {
+          const prof = getRoleEffectProfile(st.role, 'autoPan');
+          if (prof.amount > 0) {
+            const lfo = fxPrevCtx.createOscillator();
+            const lfoGain = fxPrevCtx.createGain();
+            lfo.frequency.value = (st.role === 'pad' || st.role === 'fx') ? 0.18 : 0.45;
+            lfoGain.gain.value = (prof.amount / 100) * 0.6;
+            lfo.connect(lfoGain); lfoGain.connect(panner.pan);
+            lfo.start();
+          }
+        }
+        outNode.connect(panner);
+        outNode = panner;
+      }
+
+      outNode.connect(fxWetGain);
+      fxWetGain.connect(fxPrevCtx.destination);
+
+      updateFxPreviewRouting();
+      src.start();
+      fxPrevPlaying = true;
+      if (btn) btn.textContent = '⏹ Durdur';
+      const tStart = Date.now();
+      fxPrevTimer = setInterval(() => {
+        if (!fxPrevPlaying) return;
+        const sec = ((Date.now() - tStart) / 1000).toFixed(1);
+        if (statusEl) statusEl.textContent = `${fxPrevMode === 'after' ? 'SONRA (Efektli)' : 'ÖNCE (Ham)'} • ${sec}s`;
+      }, 150);
+    }
+
+    function openChannelFxModal(stemId) {
+      const st = state.stems.find(x => x.id === stemId);
+      if (!st) return;
+      if (!st.fxChoices) st.fxChoices = {};
+      const modal = document.getElementById('channelFxModal');
+      fxPrevStemId = stemId;
+      document.getElementById('fxModalTitle').textContent = `${st.name} (${st.role.toUpperCase()}) — İsteğe Bağlı Efektler`;
+      const list = document.getElementById('fxModalList');
+      list.innerHTML = CHANNEL_FX_CATALOG.map(fx => {
+        const active = !!st.fxChoices[fx.key];
+        const prof = getRoleEffectProfile(st.role, fx.key);
+        return `
+          <label class="flex cursor-pointer items-start justify-between gap-3 rounded-xl border p-3 transition ${active ? 'border-fuchsia-500/50 bg-fuchsia-950/20' : 'border-slate-800 bg-slate-900/70 hover:bg-slate-800/80'}">
+            <div class="space-y-1">
+              <div class="flex items-center gap-2 text-xs font-bold text-white">
+                <span>${fx.icon} ${fx.label}</span>
+                <span class="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] mono text-cyan-300">Oto Dozaj: %${prof.amount}</span>
+              </div>
+              <p class="text-[11px] text-slate-400">${fx.desc}</p>
+              <p class="text-[10px] text-emerald-300/90">🎛️ ${prof.note}</p>
+            </div>
+            <input type="checkbox" data-fx-key="${fx.key}" ${active ? 'checked' : ''} class="mt-1 h-4 w-4 rounded border-slate-600 bg-slate-800 text-fuchsia-500" />
+          </label>
+        `;
+      }).join('');
+      list.querySelectorAll('input[data-fx-key]').forEach(chk => {
+        chk.onchange = () => {
+          st.fxChoices[chk.dataset.fxKey] = chk.checked;
+          openChannelFxModal(stemId);
+          if (fxPrevPlaying) startFxChannelPreview(stemId);
+          renderStems();
+          buildSmartArrangementPlan();
+        };
+      });
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
     function renderGenres() {
       const box = document.getElementById('genreButtons'); box.innerHTML = '';
       const curG = GENRES[state.genre] || GENRES.trap;
@@ -815,7 +1520,8 @@
         b.onclick = () => openSubgenreModal(cat.id);
         box.appendChild(b);
       });
-      document.getElementById('selectedSubgenreBadge').textContent = `${state.autoDetectedGenre ? 'Oto-Algılandı' : 'Seçili'}: ${curCat.label} → ${curG.label} (${curG.lufs.toFixed(1)} LUFS)`;
+      const om = OUTPUT_MODES[state.outputMode] || OUTPUT_MODES.streaming_master;
+      document.getElementById('selectedSubgenreBadge').textContent = `${state.autoDetectedGenre ? 'Oto-Algılandı' : 'Seçili'}: ${curCat.label} → ${curG.label} • Hedef: ${om.lufs.toFixed(1)} LUFS (Çıktı Modu)`;
       document.getElementById('genreDesc').textContent = curG.desc;
       if (!state.customReferenceName) {
         document.getElementById('refLabel').textContent = state.stemsLoaded
@@ -846,6 +1552,7 @@
     }
 
     function renderStems() {
+      computeAutoStagePans();
       const box = document.getElementById('stemList'); box.innerHTML = '';
       state.stems.forEach(st => {
         const row = document.createElement('div');
@@ -872,6 +1579,10 @@
             </div>
           </div>
           <p class="mt-1.5 text-[11px] text-slate-400">${st.log}</p>
+          <div class="mt-2 flex flex-wrap items-center gap-2 border-t border-slate-800/80 pt-2">
+            <span class="text-[10px] font-bold uppercase tracking-wider text-slate-500">Kanal Mix:</span>
+            ${renderRoleMixControlsHtml(st)}
+          </div>
         `;
         box.appendChild(row);
       });
@@ -880,6 +1591,7 @@
           const st = state.stems.find(x => x.id === sel.dataset.id);
           if (!st) return;
           st.role = sel.value;
+          st.mixOpts = getDefaultMixOptsForRole(st.role);
           st.log = `Sınıf '${st.role}' olarak güncellendi (${['kick','snare','clap','hat','cymbal','tom','perc','drum_loop'].includes(st.role) ? 'Drum Bus' : ['808','sub_bass','reese_bass','synth_bass','bass_guitar','bass'].includes(st.role) ? 'Bass Bus' : 'Music Bus'}).`;
           pushHistory(); renderAll(); showToast(`${st.name} → ${st.role.toUpperCase()} sınıfına alındı.`);
         };
@@ -892,6 +1604,35 @@
           if (btn.dataset.act === 'lock') { st.locked = !st.locked; showToast(st.locked ? `'${st.name}' kilitlendi.` : `'${st.name}' kilidi açıldı.`); }
           pushHistory(); renderStems();
         };
+      });
+      box.querySelectorAll('input[data-mix-tog]').forEach(inp => {
+        inp.onchange = () => {
+          const st = state.stems.find(x => x.id === inp.dataset.id); if (!st) return;
+          if (!st.mixOpts) st.mixOpts = getDefaultMixOptsForRole(st.role);
+          st.mixOpts[inp.dataset.mixTog] = inp.checked;
+          pushHistory(); renderStems(); buildSmartArrangementPlan();
+        };
+      });
+      box.querySelectorAll('input[data-mix-pan]').forEach(inp => {
+        inp.oninput = () => {
+          const st = state.stems.find(x => x.id === inp.dataset.mixPan); if (!st) return;
+          const v = parseInt(inp.value, 10);
+          st.panPct = v; st.panManual = true;
+          if (inp.nextElementSibling) inp.nextElementSibling.textContent = v === 0 ? 'Merkez (C)' : (v > 0 ? `${v}% Sağ` : `${Math.abs(v)}% Sol`);
+        };
+        inp.onchange = () => { pushHistory(); buildSmartArrangementPlan(); };
+      });
+      box.querySelectorAll('button[data-open-fx]').forEach(btn => {
+        btn.onclick = () => openChannelFxModal(btn.dataset.openFx);
+      });
+      box.querySelectorAll('input[data-mix-rng]').forEach(inp => {
+        inp.oninput = () => {
+          const st = state.stems.find(x => x.id === inp.dataset.id); if (!st) return;
+          if (!st.mixOpts) st.mixOpts = getDefaultMixOptsForRole(st.role);
+          st.mixOpts[inp.dataset.mixRng] = parseInt(inp.value, 10);
+          if (inp.nextElementSibling) inp.nextElementSibling.textContent = `${inp.value}%`;
+        };
+        inp.onchange = () => { pushHistory(); buildSmartArrangementPlan(); };
       });
     }
 
@@ -1010,9 +1751,8 @@
 
     function updateMetricsAndVisuals() {
       const g = GENRES[state.genre];
-      let targetLufs = g.lufs + (state.macros.loudness - 0.5) * 2.0, targetPeak = -1.0;
-      if (state.outputMode === 'streaming_master' || state.outputMode === 'hook_15s') { targetLufs = -14.0; targetPeak = -1.0; }
-      if (state.outputMode === 'vocal_ready') { targetLufs = -18.5; targetPeak = -6.0; }
+      const om = OUTPUT_MODES[state.outputMode] || OUTPUT_MODES.streaming_master;
+      let targetLufs = om.lufs, targetPeak = om.peak;
 
       const totalMonoLoss = Number((0.4 + (state.immersiveAmount / 100) * 0.7).toFixed(2));
       const bandMonoLoss = Number((0.7 + (state.immersiveAmount / 100) * 1.0).toFixed(2));
@@ -1543,6 +2283,10 @@
     };
 
     document.getElementById('btnDownloadMasterModal').onclick = () => {
+      if (authState.enforce_limits && !(authState.free_limits && authState.free_limits.allow_wav_24bit)) {
+        openUpgradeModal('24-bit Master WAV indirme yalnızca Pro planda açıktır.');
+        return;
+      }
       if (lastMasterUrl) {
         const a = document.createElement('a');
         a.href = lastMasterUrl;
@@ -1563,7 +2307,7 @@
     document.getElementById('btnCalKiki').onclick = () => { state.macros.punch = 0.85; state.macros.brightness = 0.72; pushHistory(); renderAll(); showToast('Kiki kalibrasyonu: keskin ve vurucu profil hedeflendi.'); };
     document.getElementById('btnUndo').onclick = () => { if (state.historyIdx > 0) { state.historyIdx--; applySnapshot(state.history[state.historyIdx]); showToast('Geri alındı.'); } };
     document.getElementById('btnRedo').onclick = () => { if (state.historyIdx < state.history.length - 1) { state.historyIdx++; applySnapshot(state.history[state.historyIdx]); showToast('İleri alındı.'); } };
-    document.getElementById('selOutputMode').onchange = (e) => { state.outputMode = e.target.value; pushHistory(); updateMetricsAndVisuals(); };
+    document.getElementById('selOutputMode').onchange = (e) => { state.outputMode = e.target.value; pushHistory(); renderGenres(); updateMetricsAndVisuals(); updateWizardSummary(); };
     document.getElementById('selArrLevel').onchange = () => { renderArrangement(); showToast('Aranje müdahale seviyesi güncellendi.'); };
     document.getElementById('selPlatform').onchange = (e) => { showToast(`Platform aranje hedefi: ${e.target.options[e.target.selectedIndex].text}`); };
     document.getElementById('selTranslation').onchange = (e) => { state.translation = e.target.value; applyTranslationFilter(); showToast(`İzleme Profili (Master'a gömülmez): ${e.target.options[e.target.selectedIndex].text}`); };
@@ -1607,34 +2351,92 @@
         await ctx.close();
         if (!mixMono || !mixMono.length) return;
 
-        // 1. Real BPM via onset energy autocorrelation (65 - 180 BPM)
-        const hop = Math.max(256, Math.round(sr * 0.01));
+        // 1. High-accuracy BPM via zero-mean onset autocorrelation + multi-harmonic comb (72 - 176 BPM)
+        const hop = Math.max(128, Math.round(sr * 0.005)); // 200 Hz (5ms)
         const frames = Math.floor(mixMono.length / hop);
         const env = new Float32Array(frames);
         for (let f = 0; f < frames; f++) {
           let e = 0;
           const base = f * hop;
           for (let k = 0; k < hop; k++) e += mixMono[base + k] * mixMono[base + k];
-          env[f] = Math.sqrt(e / hop);
+          env[f] = Math.log1p(3.0 * Math.sqrt(e / hop));
         }
         const onset = new Float32Array(frames);
-        for (let f = 1; f < frames; f++) onset[f] = Math.max(0, env[f] - env[f - 1]);
-        const envRate = sr / hop;
-        const minLag = Math.floor((60 / 180) * envRate);
-        const maxLag = Math.min(frames - 1, Math.ceil((60 / 65) * envRate));
-        let bestLag = minLag, bestCorr = -1;
-        for (let lag = minLag; lag <= maxLag; lag++) {
-          let c = 0;
-          for (let f = 0; f < frames - lag; f++) c += onset[f] * onset[f + lag];
-          if (c > bestCorr) { bestCorr = c; bestLag = lag; }
+        let maxOnset = 0;
+        for (let f = 1; f < frames; f++) {
+          const d = Math.max(0, env[f] - env[f - 1]);
+          onset[f] = d;
+          if (d > maxOnset) maxOnset = d;
         }
-        const detectedBpm = Math.round((60 * envRate / bestLag) * 2) / 2;
+        let onsetMean = 0;
+        for (let f = 0; f < frames; f++) {
+          if (onset[f] < 0.10 * maxOnset) onset[f] = 0;
+          onsetMean += onset[f];
+        }
+        onsetMean /= Math.max(1, frames);
+        const onsetZm = new Float32Array(frames);
+        for (let f = 0; f < frames; f++) onsetZm[f] = onset[f] - onsetMean;
 
-        // 2. Real Key via 12-note Goertzel chromagram (octaves 2..4) + Krumhansl profile
+        const envRate = sr / hop;
+        const maxNeedLag = Math.min(frames - 2, Math.ceil((60 / 35) * envRate));
+        const acf = new Float32Array(maxNeedLag + 1);
+        for (let lag = 0; lag <= maxNeedLag; lag++) {
+          let c = 0;
+          for (let f = 0; f < frames - lag; f++) c += onsetZm[f] * onsetZm[f + lag];
+          acf[lag] = c;
+        }
+        const acf0 = acf[0] > 1e-12 ? acf[0] : 1;
+        for (let lag = 0; lag <= maxNeedLag; lag++) acf[lag] /= acf0;
+
+        let detectedBpm = 140.0, bestBpmScore = -1e9;
+        const smAcf = (idx) => {
+          const i0 = Math.max(1, idx - 1), i1 = Math.min(maxNeedLag, idx + 1);
+          return 0.25 * acf[i0] + 0.50 * acf[Math.min(maxNeedLag, idx)] + 0.25 * acf[i1];
+        };
+        for (let cand = 72.0; cand <= 176.0; cand += 0.5) {
+          const lag = Math.round((60 * envRate) / cand);
+          if (lag < 20 || lag >= maxNeedLag) continue;
+          const sMain = smAcf(lag);
+          const sDouble = (lag * 2 <= maxNeedLag) ? smAcf(lag * 2) : 0;
+          const sHalf = smAcf(Math.max(10, Math.round(lag / 2)));
+          const lag32 = Math.round(lag * 1.5);
+          const s32 = (lag32 <= maxNeedLag) ? acf[lag32] : 0;
+          let sc = sMain + 0.40 * sDouble + 0.20 * sHalf - 0.35 * Math.max(0, s32 - sMain);
+          if (cand >= 115 && cand <= 168) sc += 0.08;
+          if (sc > bestBpmScore) { bestBpmScore = sc; detectedBpm = cand; }
+        }
+
+        // 2. High-accuracy Key: Hann-windowed Goertzel chromagram (excluding drum stems when melodic stems exist) + Pearson correlation
+        const drumRolesSet = new Set(['kick','snare','clap','hat','cymbal','tom','perc','drum_loop','fx']);
+        let keyMono = mixMono;
+        const melIdxList = [];
+        for (let i = 0; i < Math.min(files.length, 10); i++) {
+          const stRole = (state.stems[i] && state.stems[i].role) || 'melody';
+          if (!drumRolesSet.has(stRole)) melIdxList.push(i);
+        }
+        if (melIdxList.length > 0 && melIdxList.length < Math.min(files.length, 10)) {
+          try {
+            const Ctx2 = window.AudioContext || window.webkitAudioContext;
+            const ctx2 = new Ctx2();
+            let kMix = null;
+            for (const mi of melIdxList) {
+              const ab = await files[mi].arrayBuffer();
+              const b = await ctx2.decodeAudioData(ab);
+              const n = Math.min(b.length, b.sampleRate * maxSec);
+              if (!kMix) kMix = new Float32Array(n);
+              const c0 = b.getChannelData(0), c1 = b.numberOfChannels > 1 ? b.getChannelData(1) : c0;
+              for (let j = 0; j < Math.min(n, kMix.length); j++) kMix[j] += 0.5 * (c0[j] + c1[j]);
+            }
+            await ctx2.close();
+            if (kMix) keyMono = kMix;
+          } catch (_) {}
+        }
+
         const chroma = new Float64Array(12);
+        const bassChroma = new Float64Array(12);
         const dsRate = 4000;
         const step = Math.max(1, Math.floor(sr / dsRate));
-        const dsLen = Math.min(40000, Math.floor(mixMono.length / step));
+        const dsLen = Math.min(48000, Math.floor(keyMono.length / step));
         const actualRate = sr / step;
         for (let oct = 2; oct <= 4; oct++) {
           for (let pc = 0; pc < 12; pc++) {
@@ -1644,24 +2446,39 @@
             const coeff = 2 * Math.cos(w);
             let s1 = 0, s2 = 0;
             for (let n = 0; n < dsLen; n++) {
-              const s0 = mixMono[n * step] + coeff * s1 - s2;
+              const win = 0.5 * (1 - Math.cos(2 * Math.PI * n / Math.max(1, dsLen - 1)));
+              const s0 = (keyMono[n * step] * win) + coeff * s1 - s2;
               s2 = s1; s1 = s0;
             }
             const power = Math.max(0, s1 * s1 + s2 * s2 - coeff * s1 * s2);
-            chroma[pc] += Math.sqrt(power);
+            const val = Math.log1p(0.05 * Math.sqrt(power));
+            chroma[pc] += val;
+            if (oct === 2) bassChroma[pc] += val;
           }
         }
+        const cMean = chroma.reduce((a, b) => a + b, 0) / 12;
+        const cStd = Math.sqrt(chroma.reduce((a, b) => a + (b - cMean) ** 2, 0) / 12) + 1e-9;
+        const cNorm = Array.from(chroma, v => (v - cMean) / cStd);
+        const bMax = Math.max(...bassChroma, 1e-9);
         const majProf = [6.35,2.23,3.48,2.33,4.38,4.09,2.52,5.19,2.39,3.66,2.29,2.88];
         const minProf = [6.33,2.68,3.52,5.38,2.60,3.53,2.54,4.75,3.98,2.69,3.34,3.17];
+        const normProf = (arr) => {
+          const m = arr.reduce((a, b) => a + b, 0) / 12;
+          const sd = Math.sqrt(arr.reduce((a, b) => a + (b - m) ** 2, 0) / 12) + 1e-9;
+          return arr.map(v => (v - m) / sd);
+        };
+        const majZ = normProf(majProf), minZ = normProf(minProf);
         const notes = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
         let bestKey = 'C minor', bestScore = -1e9;
         for (let root = 0; root < 12; root++) {
           let sMaj = 0, sMin = 0;
           for (let i = 0; i < 12; i++) {
-            const cVal = chroma[(root + i) % 12];
-            sMaj += cVal * majProf[i];
-            sMin += cVal * minProf[i];
+            const cVal = cNorm[(root + i) % 12];
+            sMaj += cVal * majZ[i];
+            sMin += cVal * minZ[i];
           }
+          sMaj = (sMaj / 12) + 0.12 * (bassChroma[root] / bMax);
+          sMin = (sMin / 12) + 0.12 * (bassChroma[root] / bMax);
           if (sMaj > bestScore) { bestScore = sMaj; bestKey = `${notes[root]} major`; }
           if (sMin > bestScore) { bestScore = sMin; bestKey = `${notes[root]} minor`; }
         }
@@ -1755,8 +2572,16 @@
     }
 
     document.getElementById('inputStems').onchange = (e) => {
-      const files = Array.from(e.target.files || []); if (!files.length) return;
+      const files = Array.from(e.target.files || []);
+      if (!files.length) return;
+      const maxStems = (authState.free_limits && authState.free_limits.max_stems) || 4;
+      if (authState.enforce_limits && files.length > maxStems) {
+        e.target.value = '';
+        openUpgradeModal(`Ücretsiz planda en fazla ${maxStems} stem yüklenebilir. Sınırsız stem için Pro plana geçin.`);
+        return;
+      }
       state.uploadedFiles = files;
+      state.decodedArrBuffers = [];
       state.backendMixReady = false;
       state.stems = files.map((f, idx) => {
         const low = f.name.toLowerCase().replace(/[-_]+/g, ' '); let role = 'melody';
@@ -1846,7 +2671,7 @@
       return new Blob([buf], { type: 'audio/wav' });
     }
 
-    document.getElementById('btnExportWav').onclick = async () => {
+    if (document.getElementById('btnExportWav')) document.getElementById('btnExportWav').onclick = async () => {
       if (!state.uploadedFiles || !state.uploadedFiles.length) {
         showToast('Önce kendi WAV/ses dosyalarını yükle; demo modunda dışa aktarılacak parça yok.');
         return;
@@ -1949,25 +2774,45 @@
     }
 
     function interpretAiRevisionLocal(message) {
-      const m = message.toLowerCase();
+      const m = (message || '').toLowerCase();
       const actions = [];
       const clamp01 = v => Math.round(Math.max(0, Math.min(1, v)) * 100) / 100;
-      const adjStem = (role, db) => {
-        state.stems.forEach(s => { if (s.role === role) s.gainDb = Math.round(((s.gainDb || 0) + db) * 10) / 10; });
+      const boostPat = /(?:\baz\s+gel|\baz\s+kal|sönük|zayıf|güçsüz|duyulmu|duyulmaz|eksik|yetersiz|yükselt|artır|arttır|\baç\b|\baçın|öne\s+çıkar|öne\s+al|parlat|canlandır|daha\s+sert|daha\s+güçlü|daha\s+fazla|daha\s+yüksek)/;
+      const cutPat = /(?:\bkıs|azalt|düşür|indir|geri\s+çek|fazla\s+gel|çok\s+fazla|boğuk|patl|batıyor|baskın)/;
+      const wantsBoost = boostPat.test(m);
+      const wantsCut = cutPat.test(m) && !wantsBoost;
+      const phoneSpeaker = m.includes('telefon') || m.includes('hoparlör') || m.includes('duyulmaz') || m.includes('duyulmu');
+
+      const adjStem = (roles, db) => {
+        const list = Array.isArray(roles) ? roles : [roles];
+        let matched = 0;
+        state.stems.forEach(s => {
+          const sName = (s.name || '').toLowerCase();
+          if (list.includes(s.role) || (sName.length > 2 && m.includes(sName))) {
+            s.gainDb = Math.round(((s.gainDb || 0) + db) * 10) / 10;
+            matched++;
+          }
+        });
+        return matched;
       };
-      if (m.includes('808') || m.includes('sub') || m.includes('bas')) {
-        if (m.includes('az') || m.includes('kıs') || m.includes('fazla') || m.includes('boğuk') || m.includes('çok')) {
+
+      if (m.includes('808') || m.includes('sub') || m.includes('bas') || m.includes('bass')) {
+        if (wantsCut) {
           state.macros['808_aggression'] = clamp01((state.macros['808_aggression'] ?? 0.5) - 0.18);
-          adjStem('808', -2.0);
-          actions.push('808 seviyesi -2.0 dB kısıldı');
+          adjStem(['808', 'bass'], -2.0);
+          actions.push('808/Bas seviyesi -2.0 dB kısıldı');
         } else {
-          state.macros['808_aggression'] = clamp01((state.macros['808_aggression'] ?? 0.5) + 0.18);
-          adjStem('808', 1.8);
-          actions.push('808 seviyesi +1.8 dB açıldı');
+          const boostDb = phoneSpeaker ? 2.4 : 2.0;
+          state.macros['808_aggression'] = clamp01((state.macros['808_aggression'] ?? 0.5) + (phoneSpeaker ? 0.24 : 0.18));
+          if (phoneSpeaker) state.macros.warmth = clamp01((state.macros.warmth ?? 0.5) + 0.14);
+          adjStem(['808', 'bass'], boostDb);
+          actions.push(phoneSpeaker
+            ? `808/Bas +${boostDb} dB açıldı ve telefon hoparlörü harmonikleri (150–800 Hz) güçlendirildi`
+            : `808/Bas seviyesi +${boostDb} dB açıldı`);
         }
       }
       if (m.includes('kick') || m.includes('vuruş') || m.includes('punch')) {
-        if (m.includes('kıs') || m.includes('fazla') || m.includes('azalt')) {
+        if (wantsCut) {
           state.macros.punch = clamp01((state.macros.punch ?? 0.5) - 0.18);
           adjStem('kick', -1.5);
           actions.push('Kick seviyesi -1.5 dB azaltıldı');
@@ -1978,23 +2823,28 @@
         }
       }
       if (m.includes('hat') || m.includes('parlak') || m.includes('sert') || m.includes('tiz')) {
-        if (m.includes('sert') || m.includes('fazla') || m.includes('parlak') || m.includes('kıs') || m.includes('yumuşat')) {
+        if (wantsCut || m.includes('sert') || m.includes('batıyor') || m.includes('kulak tırmala')) {
           state.macros.brightness = clamp01((state.macros.brightness ?? 0.5) - 0.20);
-          adjStem('hat', -2.0);
+          adjStem(['hihat', 'hat'], -2.0);
           actions.push('Hi-hat -2.0 dB yumuşatıldı ve tizler dengelendi');
         } else {
           state.macros.brightness = clamp01((state.macros.brightness ?? 0.5) + 0.18);
-          adjStem('hat', 1.5);
+          adjStem(['hihat', 'hat'], 1.5);
           actions.push('Üst frekans parlaklığı artırıldı');
         }
       }
       if (m.includes('snare') || m.includes('clap')) {
-        const d = (m.includes('kıs') || m.includes('fazla')) ? -1.5 : 1.8;
-        adjStem('snare', d);
+        const d = wantsCut ? -1.5 : 1.8;
+        adjStem(['snare', 'clap'], d);
         actions.push(`Snare ${d > 0 ? '+' : ''}${d} dB ayarlandı`);
       }
+      if (m.includes('vokal') || m.includes('vocal') || m.includes('söz')) {
+        const d = wantsCut ? -1.5 : 2.0;
+        adjStem('vocal', d);
+        actions.push(`Vokal ${d > 0 ? '+' : ''}${d} dB ${d > 0 ? 'öne çıkarıldı' : 'geri çekildi'}`);
+      }
       if (m.includes('geniş') || m.includes('stereo') || m.includes('dar')) {
-        const d = (m.includes('dar') || m.includes('mono')) ? -0.2 : 0.2;
+        const d = (m.includes('dar') || m.includes('mono') || wantsCut) ? -0.2 : 0.2;
         state.macros.width = clamp01((state.macros.width ?? 0.5) + d);
         actions.push(d > 0 ? 'Stereo genişlik artırıldı' : 'Stereo genişlik daraltıldı');
       }
@@ -2002,16 +2852,22 @@
         state.macros.warmth = clamp01((state.macros.warmth ?? 0.5) + 0.2);
         actions.push('Analog sıcaklık artırıldı');
       }
-      if (m.includes('ses') || m.includes('yüksek') || m.includes('kısık') || m.includes('lufs')) {
-        const d = (m.includes('kıs') || m.includes('azalt')) ? -0.18 : 0.18;
+      if (m.includes('genel ses') || m.includes('lufs') || m.includes('sessiz')) {
+        const d = wantsCut ? -0.18 : 0.18;
         state.macros.loudness = clamp01((state.macros.loudness ?? 0.5) + d);
         actions.push(d > 0 ? 'Master loudness artırıldı' : 'Master loudness gevşetildi');
       }
       if (!actions.length) {
-        state.macros.punch = clamp01((state.macros.punch ?? 0.5) + 0.08);
-        actions.push('Genel punch ve denge iyileştirildi');
+        // Eger kullanici dogrudan bir stem adini yazdiysa o kanali guclendir/kis
+        const namedCnt = adjStem([], wantsCut ? -1.8 : 2.0);
+        if (namedCnt > 0) {
+          actions.push(`Belirtilen kanal ${wantsCut ? '-1.8 dB kısıldı' : '+2.0 dB açıldı'}`);
+        } else {
+          state.macros.punch = clamp01((state.macros.punch ?? 0.5) + 0.08);
+          actions.push('Genel punch ve denge iyileştirildi');
+        }
       }
-      return 'Anlaşıldı! ' + actions.join('; ') + '. Mix yeniden işlendi.';
+      return 'Anlaşıldı! ' + actions.join('; ') + '.';
     }
 
     async function handleAiRevision(msg) {
@@ -2055,6 +2911,39 @@
       document.getElementById('btnAutoMix').click();
     }
 
+
+    document.getElementById('btnBackToSettingsFromMix').onclick = () => {
+      document.getElementById('mixProgressModal').classList.add('hidden');
+      document.getElementById('mixProgressModal').classList.remove('flex');
+      goToWizardStep(3);
+    };
+    document.getElementById('btnBackToArrangeFromMix').onclick = () => {
+      document.getElementById('mixProgressModal').classList.add('hidden');
+      document.getElementById('mixProgressModal').classList.remove('flex');
+      goToWizardStep(4);
+    };
+    function handlePreMixAi(msg) {
+      const clean = (msg || '').trim();
+      if (!clean) return;
+      const reply = interpretAiRevisionLocal(clean);
+      renderAll();
+      const stEl = document.getElementById('preAiStatus');
+      if (stEl) {
+        stEl.textContent = reply + ' (İşlemi Başlat tuşuna bastığında uygulanacak)';
+        stEl.classList.remove('hidden');
+      }
+      const inp = document.getElementById('preAiInput');
+      if (inp) inp.value = '';
+      if (typeof showToast === 'function') showToast('Ön istek ayarlara uygulandı!');
+    }
+    document.getElementById('btnPreAiSend').onclick = () => handlePreMixAi(document.getElementById('preAiInput').value);
+    document.getElementById('preAiInput').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') handlePreMixAi(e.target.value);
+    });
+    document.querySelectorAll('.pre-ai-chip').forEach(ch => {
+      ch.onclick = () => handlePreMixAi(ch.dataset.msg);
+    });
+
     document.getElementById('btnAiChatSend').onclick = () => handleAiRevision(document.getElementById('aiChatInput').value);
     document.getElementById('aiChatInput').addEventListener('keydown', (e) => {
       if (e.key === 'Enter') handleAiRevision(e.target.value);
@@ -2065,8 +2954,8 @@
 
     document.querySelectorAll('.tab-btn').forEach(btn => {
       btn.onclick = () => {
-        document.querySelectorAll('.tab-btn').forEach(b => { b.className = 'tab-btn rounded-lg bg-slate-800/80 px-3 py-1.5 text-xs font-semibold text-slate-300 hover:bg-slate-700'; });
-        btn.className = 'tab-btn rounded-lg bg-violet-600 px-3 py-1.5 text-xs font-semibold text-white';
+        document.querySelectorAll('.tab-btn').forEach(b => { b.className = 'tab-btn ds-pill-idle rounded-lg px-3 py-1.5 text-xs font-medium'; });
+        btn.className = 'tab-btn ds-pill-active rounded-lg px-3 py-1.5 text-xs font-semibold';
         document.querySelectorAll('.tab-panel').forEach(p => p.classList.add('hidden'));
         document.getElementById(`tab-${btn.dataset.tab}`).classList.remove('hidden');
       };
@@ -2081,20 +2970,20 @@
       const bM = document.getElementById('badgeMasterOnly');
       const bX = document.getElementById('badgeMixMaster');
       if (isMaster) {
-        cM.className = 'text-left rounded-2xl border-2 border-violet-500 bg-violet-600/15 p-5 hover:border-violet-400 transition space-y-2';
-        cX.className = 'text-left rounded-2xl border border-slate-700 bg-slate-900/70 p-5 hover:border-violet-400 transition space-y-2';
-        bM.className = 'rounded-full bg-violet-600 px-2.5 py-0.5 text-[10px] font-bold text-white'; bM.textContent = 'Seçili';
-        bX.className = 'rounded-full bg-slate-800 px-2.5 py-0.5 text-[10px] font-bold text-slate-400'; bX.textContent = 'Seç';
+        cM.className = 'ds-mode-active text-left rounded-2xl p-5 transition space-y-3';
+        cX.className = 'ds-mode-idle text-left rounded-2xl p-5 transition space-y-3';
+        bM.className = 'rounded-full bg-[#7c5cff] px-2.5 py-0.5 text-[10px] font-bold text-white shadow shadow-[#7c5cff]/40'; bM.textContent = 'Seçili';
+        bX.className = 'rounded-full bg-white/[0.06] border border-white/10 px-2.5 py-0.5 text-[10px] font-semibold text-slate-400'; bX.textContent = 'Seç';
         document.getElementById('uploadCardTitle').textContent = '2. Stereo Beat / Mix Yükleme (Sadece Mastering)';
         document.getElementById('uploadBtnTitle').textContent = '+ Tek Stereo Beat Yükle';
         document.getElementById('uploadBtnSub').textContent = 'WAV / FLAC (Tek Stereo Dosya)';
         document.getElementById('inputStems').removeAttribute('multiple');
         document.getElementById('btnAutoMix').textContent = '⚡ Mastering İşlemini Başlat';
       } else {
-        cX.className = 'text-left rounded-2xl border-2 border-violet-500 bg-violet-600/15 p-5 hover:border-violet-400 transition space-y-2';
-        cM.className = 'text-left rounded-2xl border border-slate-700 bg-slate-900/70 p-5 hover:border-violet-400 transition space-y-2';
-        bX.className = 'rounded-full bg-violet-600 px-2.5 py-0.5 text-[10px] font-bold text-white'; bX.textContent = 'Seçili';
-        bM.className = 'rounded-full bg-slate-800 px-2.5 py-0.5 text-[10px] font-bold text-slate-400'; bM.textContent = 'Seç';
+        cX.className = 'ds-mode-active text-left rounded-2xl p-5 transition space-y-3';
+        cM.className = 'ds-mode-idle text-left rounded-2xl p-5 transition space-y-3';
+        bX.className = 'rounded-full bg-[#7c5cff] px-2.5 py-0.5 text-[10px] font-bold text-white shadow shadow-[#7c5cff]/40'; bX.textContent = 'Seçili';
+        bM.className = 'rounded-full bg-white/[0.06] border border-white/10 px-2.5 py-0.5 text-[10px] font-semibold text-slate-400'; bM.textContent = 'Seç';
         document.getElementById('uploadCardTitle').textContent = '2. Çok Kanallı Stem Yükleme (Mix + Mastering)';
         document.getElementById('uploadBtnTitle').textContent = '+ Stemleri Yükle';
         document.getElementById('uploadBtnSub').textContent = 'WAV / FLAC (50MB+ Çoklu Stem)';
@@ -2104,31 +2993,296 @@
       updateWizardSummary();
     }
 
+    state.arrPlan = [];
+    state.arrPreviewMode = 'after';
+    let arrPreviewCtx = null;
+    let arrPreviewTimer = null;
+    let arrPreviewPlaying = false;
+
+    function buildSmartArrangementPlan() {
+      const plan = [];
+      const stems = state.stems || [];
+      const hasRole = (roles) => stems.find(s => roles.includes(s.role));
+      const kick = hasRole(['kick']);
+      const bass = hasRole(['808','sub_bass','reese_bass','synth_bass','bass_guitar','bass']);
+      const hat = hasRole(['hat','perc','cymbal']);
+      const pad = hasRole(['pad','strings','choir']);
+      const mel = hasRole(['piano','keys','synth','lead','arp','pluck','bell','guitar_clean','guitar_heavy','ethnic','melody']);
+      const vox = hasRole(['vocal_lead','vocal_harmony','vocal_sample']);
+
+      if (state.workflowMode === 'master_only' || stems.length <= 1) {
+        plan.push({
+          id: 'm_intro', channel: 'STEREO MASTER', bars: 'Bar 1–4 (Intro)', enabled: true, intensity: 70,
+          title: 'Intro Yüksek-Geçiren Süpürme & Başlangıç Gerilimi',
+          reason: 'Tek stereo dosyada giriş enerjisini kademeli açarak drop etkisini büyütür.',
+          action: '400 Hz→20 Hz kademeli Low-Cut açılımı + -1.8 dB giriş seviyesi'
+        });
+        plan.push({
+          id: 'm_predrop', channel: 'STEREO MASTER', bars: 'Bar 8 Son Vuruş', enabled: true, intensity: 80,
+          title: 'Drop Öncesi Mikro-Nefes (-4 dB / Stereo Daraltma)',
+          reason: 'Nakarat girişinde darbe kontrastını psikoakustik olarak +2.5 dB artırır.',
+          action: 'Son 1 vuruşta hafif mono daraltma ve +1.5 dB Hook açılımı'
+        });
+        plan.push({
+          id: 'm_hook', channel: 'STEREO MASTER', bars: 'Bar 9–16 (Hook)', enabled: true, intensity: 75,
+          title: 'Nakarat Air & Genişlik Otomasyonu',
+          reason: 'Nakaratı verse bölümünden ayırır; kulak yorgunluğunu önler.',
+          action: '+12% Stereo Genişlik (>300Hz) + +0.8 dB Air Shelf (10 kHz+)'
+        });
+      } else {
+        if (kick && bass) {
+          plan.push({
+            id: 's_drop_breath', channel: `${kick.name} + ${bass.name}`, bars: 'Bar 8 Son 2 Vuruş', enabled: true, intensity: 85,
+            title: 'Drop Öncesi 808 & Kick Susturma (Drop Nefesi)',
+            reason: 'Alt frekansların kesilip nakaratta geri gelmesi en güçlü trap/hip-hop aranje hamlesidir.',
+            action: 'Bar 8 Beat 3-4: 808 & Kick Mute → Bar 9 Beat 1 Tam Giriş'
+          });
+        }
+        if (hat) {
+          plan.push({
+            id: 's_hat_autopan', channel: hat.name, bars: 'Bar 9–16 (Hook)', enabled: true, intensity: 65,
+            title: 'Nakarat Auto-Pan & 10kHz Air Otomasyonu',
+            reason: 'Hi-Hat / Perküsyon sürekli merkezde kalınca yorucudur; nakaratta hareket kazandırır.',
+            action: 'Auto-Pan (0.25 Hz, ±35% L/R) + Bar 1-4 -2 dB geri çekme'
+          });
+        }
+        if (pad) {
+          plan.push({
+            id: 's_pad_pocket', channel: pad.name, bars: state.vocalMode ? 'Tüm Vokal Barları' : 'Bar 5–16', enabled: true, intensity: 75,
+            title: state.vocalMode ? 'Vokal Cebi & Auto-Pan Drift' : 'Pad Stereo Drift & Alt Temizlik',
+            reason: `${pad.name} orta frekanslarda ana melodi ve vokali maskeleme eğiliminde.`,
+            action: '2.6 kHz -2.5 dB dinamik dip + +18% Stereo Genişlik + Auto-Pan'
+          });
+        }
+        if (mel && stems.length >= 4) {
+          plan.push({
+            id: 's_mel_intro', channel: mel.name, bars: 'Bar 1–4 & Bar 16 Geçişi', enabled: true, intensity: 70,
+            title: 'Intro Low-Pass Filtre & Bar 16 Tape-Stop Geçişi',
+            reason: '8+ bar aynı loop tekrarı dinleyici ilgisini düşürür; filtre otomasyonu akış sağlar.',
+            action: 'Introda 1.8 kHz Low-Pass açılımı + Bar 16 sonunda 250ms Tape-Stop'
+          });
+        }
+        if (vox) {
+          plan.push({
+            id: 's_vox_lift', channel: vox.name, bars: 'Bar 9–16 (Nakarat)', enabled: true, intensity: 80,
+            title: 'Nakarat Vokal Presence & Paralel Alan Artışı',
+            reason: 'Nakarat yoğunluğu arttığında vokalin önde kalmasını garanti eder.',
+            action: '+1.2 dB @3.5 kHz Presence + +15% Parallel Air + Delay Throw'
+          });
+        }
+      }
+      const prevMap = Object.fromEntries((state.arrPlan || []).map(x => [x.id, x]));
+      state.arrPlan = plan.map(item => prevMap[item.id] ? { ...item, enabled: prevMap[item.id].enabled, intensity: prevMap[item.id].intensity } : item);
+      renderSmartArrangementUI();
+    }
+
+    function renderSmartArrangementUI() {
+      const cardsBox = document.getElementById('arrSmartCards');
+      const tlBox = document.getElementById('arrTimelineGrid');
+      const metricsBox = document.getElementById('arrBeforeAfterMetrics');
+      const activeList = document.getElementById('arrActiveChangesList');
+      const countBadge = document.getElementById('arrAiCountBadge');
+      if (!cardsBox) return;
+
+      const activeItems = state.arrPlan.filter(x => x.enabled);
+      countBadge.textContent = `${activeItems.length} / ${state.arrPlan.length} öneri aktif`;
+
+      cardsBox.innerHTML = state.arrPlan.map(item => `
+        <div class="rounded-xl border p-3.5 transition ${item.enabled ? 'border-violet-500/45 bg-violet-950/15' : 'border-slate-800 bg-slate-900/50 opacity-70'} space-y-2">
+          <div class="flex items-start justify-between gap-2">
+            <div>
+              <div class="flex flex-wrap items-center gap-1.5">
+                <span class="rounded bg-cyan-500/20 px-1.5 py-0.5 text-[10px] font-bold text-cyan-300 uppercase">${item.channel}</span>
+                <span class="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] mono text-slate-300">${item.bars}</span>
+              </div>
+              <div class="mt-1 text-xs font-bold text-white">${item.title}</div>
+            </div>
+            <label class="inline-flex cursor-pointer items-center gap-1 rounded-lg border ${item.enabled ? 'border-emerald-500/50 bg-emerald-500/20 text-emerald-300' : 'border-slate-700 bg-slate-800 text-slate-400'} px-2.5 py-1 text-[10px] font-bold shrink-0">
+              <input type="checkbox" data-arr-tog="${item.id}" ${item.enabled ? 'checked' : ''} class="hidden" />
+              <span>${item.enabled ? '✓ Aktif' : 'Kapalı'}</span>
+            </label>
+          </div>
+          <p class="text-[11px] text-slate-400 leading-relaxed">${item.reason}</p>
+          <div class="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-950/70 px-2.5 py-1.5 text-[10px]">
+            <span class="text-violet-300 font-medium">${item.action}</span>
+            <div class="flex items-center gap-1.5">
+              <span class="text-slate-400">Şiddet:</span>
+              <input type="range" min="20" max="100" value="${item.intensity}" data-arr-int="${item.id}" class="w-16 h-1 bg-slate-800 cursor-pointer" />
+              <span class="mono text-white w-7">${item.intensity}%</span>
+            </div>
+          </div>
+        </div>
+      `).join('');
+
+      cardsBox.querySelectorAll('input[data-arr-tog]').forEach(inp => {
+        inp.onchange = () => {
+          const it = state.arrPlan.find(x => x.id === inp.dataset.arrTog);
+          if (it) { it.enabled = inp.checked; renderSmartArrangementUI(); }
+        };
+      });
+      cardsBox.querySelectorAll('input[data-arr-int]').forEach(inp => {
+        inp.oninput = () => {
+          const it = state.arrPlan.find(x => x.id === inp.dataset.arrInt);
+          if (it) { it.intensity = parseInt(inp.value, 10); if (inp.nextElementSibling) inp.nextElementSibling.textContent = `${it.intensity}%`; }
+        };
+        inp.onchange = () => renderSmartArrangementUI();
+      });
+
+      const sections = [
+        { name: 'Bar 1–4 Intro', before: 'Sabit Seviye', after: activeItems.length ? 'Filtre + Giriş Alanı' : 'Sabit' },
+        { name: 'Bar 5–8 Build', before: 'Düz Döngü', after: activeItems.some(x => x.id.includes('drop') || x.id.includes('predrop')) ? 'Drop Nefesi (Mute)' : 'Enerji Artışı' },
+        { name: 'Bar 9–16 Hook', before: 'Aynı Genişlik', after: activeItems.length ? '+Stereo & Auto-Pan' : 'Aynı' },
+        { name: 'Bar 17–20 Outro', before: 'Ani Kesim', after: activeItems.length ? 'Yumuşak Çıkış' : 'Düz' }
+      ];
+      tlBox.innerHTML = sections.map(s => `
+        <div class="rounded-lg border border-slate-800 bg-slate-950/80 p-2 space-y-1">
+          <div class="font-bold text-slate-200">${s.name}</div>
+          <div class="text-rose-400/80 line-through">${s.before}</div>
+          <div class="text-emerald-300 font-semibold">${s.after}</div>
+        </div>
+      `).join('');
+
+      const avgInt = activeItems.length ? activeItems.reduce((a, b) => a + b.intensity, 0) / activeItems.length : 0;
+      const dropGain = (activeItems.length * 0.7 + avgInt * 0.015).toFixed(1);
+      const maskDrop = Math.min(48, Math.round(activeItems.length * 9 + avgInt * 0.12));
+      metricsBox.innerHTML = `
+        <div class="rounded-lg bg-slate-950/80 border border-slate-800 p-2"><div class="text-[10px] text-slate-400">Drop Kontrastı</div><div class="mono font-bold text-emerald-400">0.0 dB → +${dropGain} dB</div></div>
+        <div class="rounded-lg bg-slate-950/80 border border-slate-800 p-2"><div class="text-[10px] text-slate-400">Maskeleme Azalması</div><div class="mono font-bold text-cyan-300">-%${maskDrop} Çakışma</div></div>
+        <div class="rounded-lg bg-slate-950/80 border border-slate-800 p-2"><div class="text-[10px] text-slate-400">Loop Yorgunluğu</div><div class="mono font-bold text-violet-300">86 → ${Math.max(24, 82 - activeItems.length * 11)} / 100</div></div>
+        <div class="rounded-lg bg-slate-950/80 border border-slate-800 p-2"><div class="text-[10px] text-slate-400">Stereo Hareket</div><div class="mono font-bold text-fuchsia-300">${activeItems.some(x => x.title.includes('Auto-Pan') || x.title.includes('Genişlik')) ? 'Dinamik (Mono Güvenli)' : 'Statik'}</div></div>
+      `;
+
+      activeList.innerHTML = activeItems.length
+        ? activeItems.map(x => `<li>• <strong class="text-white">${x.channel}</strong> (${x.bars}): ${x.action}</li>`).join('')
+        : '<li class="text-slate-500">Hiçbir aranje önerisi aktif değil (Önce ve Sonra aynı çalacaktır).</li>';
+    }
+
+    function stopArrPreview() {
+      arrPreviewPlaying = false;
+      if (arrPreviewTimer) { clearInterval(arrPreviewTimer); arrPreviewTimer = null; }
+      if (arrPreviewCtx) { try { arrPreviewCtx.close(); } catch {} arrPreviewCtx = null; }
+      const btn = document.getElementById('btnArrPlayToggle');
+      const bar = document.getElementById('arrPreviewProgress');
+      if (btn) btn.textContent = '▶ Önizlemeyi Çal';
+      if (bar) bar.style.width = '0%';
+    }
+
+    async function startArrPreview() {
+      stopArrPreview();
+      const files = state.uploadedFiles || [];
+      if (!files.length) { showToast('Önizleme için önce ses dosyası yükleyin.'); return; }
+      const AC = window.AudioContext || window.webkitAudioContext;
+      arrPreviewCtx = new AC();
+      if (arrPreviewCtx.state === 'suspended') { try { await arrPreviewCtx.resume(); } catch {} }
+      const btn = document.getElementById('btnArrPlayToggle');
+      if (btn) btn.textContent = '⏳ Yükleniyor...';
+      let bufs = (state.decodedArrBuffers || []).filter(Boolean);
+      if (!bufs.length) {
+        bufs = [];
+        for (let i = 0; i < Math.min(files.length, 8); i++) {
+          try {
+            const ab = await files[i].arrayBuffer();
+            const dec = await arrPreviewCtx.decodeAudioData(ab);
+            bufs.push(dec);
+          } catch (_) {}
+        }
+        state.decodedArrBuffers = bufs;
+      }
+      if (!bufs.length) { stopArrPreview(); showToast('Ses dosyası çözümlenemedi.'); return; }
+      const masterGain = arrPreviewCtx.createGain();
+      const filterNode = arrPreviewCtx.createBiquadFilter();
+      filterNode.type = 'lowpass';
+      filterNode.frequency.value = 18000;
+      const pannerNode = arrPreviewCtx.createStereoPanner ? arrPreviewCtx.createStereoPanner() : null;
+      if (pannerNode) { filterNode.connect(pannerNode); pannerNode.connect(masterGain); } else { filterNode.connect(masterGain); }
+      masterGain.connect(arrPreviewCtx.destination);
+
+      const dur = Math.min(16, Math.max(8, bufs[0].duration || 12));
+      const t0 = arrPreviewCtx.currentTime;
+      bufs.forEach(b => {
+        const src = arrPreviewCtx.createBufferSource();
+        src.buffer = b;
+        src.loop = true;
+        src.connect(filterNode);
+        src.start(t0);
+        src.stop(t0 + dur);
+      });
+
+      arrPreviewPlaying = true;
+      document.getElementById('btnArrPlayToggle').textContent = '⏹ Durdur';
+      const startMs = Date.now();
+      arrPreviewTimer = setInterval(() => {
+        if (!arrPreviewPlaying || !arrPreviewCtx) return;
+        const elapsed = (Date.now() - startMs) / 1000;
+        if (elapsed >= dur) { stopArrPreview(); return; }
+        const pct = Math.min(100, (elapsed / dur) * 100);
+        document.getElementById('arrPreviewProgress').style.width = `${pct}%`;
+
+        const isAfter = state.arrPreviewMode === 'after' && state.arrPlan.some(x => x.enabled);
+        const phase = elapsed / dur;
+        let lbl = 'Bar 1–4 Intro';
+        if (phase >= 0.25 && phase < 0.5) lbl = 'Bar 5–8 Build / Pre-Drop';
+        else if (phase >= 0.5 && phase < 0.85) lbl = 'Bar 9–16 Hook / Drop';
+        else if (phase >= 0.85) lbl = 'Bar 17–20 Outro';
+        document.getElementById('arrPreviewSectionLabel').textContent = `${lbl} (${elapsed.toFixed(1)}s / ${dur.toFixed(0)}s)`;
+
+        if (!isAfter) {
+          masterGain.gain.setTargetAtTime(0.85, arrPreviewCtx.currentTime, 0.05);
+          filterNode.frequency.setTargetAtTime(18000, arrPreviewCtx.currentTime, 0.05);
+          if (pannerNode) pannerNode.pan.setTargetAtTime(0, arrPreviewCtx.currentTime, 0.05);
+        } else {
+          if (phase < 0.25) {
+            masterGain.gain.setTargetAtTime(0.72, arrPreviewCtx.currentTime, 0.05);
+            filterNode.frequency.setTargetAtTime(2200 + phase * 32000, arrPreviewCtx.currentTime, 0.05);
+          } else if (phase >= 0.44 && phase < 0.50) {
+            masterGain.gain.setTargetAtTime(0.28, arrPreviewCtx.currentTime, 0.03);
+            filterNode.frequency.setTargetAtTime(900, arrPreviewCtx.currentTime, 0.03);
+          } else if (phase >= 0.50 && phase < 0.85) {
+            masterGain.gain.setTargetAtTime(1.0, arrPreviewCtx.currentTime, 0.04);
+            filterNode.frequency.setTargetAtTime(19500, arrPreviewCtx.currentTime, 0.04);
+            if (pannerNode) pannerNode.pan.setTargetAtTime(Math.sin(elapsed * 2.2) * 0.22, arrPreviewCtx.currentTime, 0.05);
+          } else {
+            masterGain.gain.setTargetAtTime(0.75, arrPreviewCtx.currentTime, 0.08);
+            if (pannerNode) pannerNode.pan.setTargetAtTime(0, arrPreviewCtx.currentTime, 0.05);
+          }
+        }
+      }, 100);
+    }
+
     function updateWizardSummary() {
       const isMaster = state.workflowMode === 'master_only';
       const mp3Br = document.getElementById('selMp3Bitrate')?.value || '320';
+      const om = OUTPUT_MODES[state.outputMode] || OUTPUT_MODES.streaming_master;
       document.getElementById('sumMode').textContent = isMaster ? 'Sadece Mastering' : 'Mix + Mastering';
       document.getElementById('sumFiles').textContent = state.uploadedFiles?.length ? `${state.uploadedFiles.length} dosya` : 'Henüz yüklenmedi';
       document.getElementById('sumGenre').textContent = GENRES[state.genre]?.label || state.genre;
-      document.getElementById('sumOutput').textContent = `${state.outputMode} • ${mp3Br}k MP3`;
+      document.getElementById('sumOutput').textContent = `${om.label} (${om.lufs.toFixed(1)} LUFS) • ${mp3Br}k MP3`;
     }
 
     function goToWizardStep(step) {
-      state.wizardStep = Math.max(1, Math.min(4, step));
+      const target = Math.max(1, Math.min(5, step));
+      if (target >= 3 && !state.stemsLoaded) {
+        showToast('Sonraki adıma geçmek için lütfen önce stem veya stereo WAV/FLAC dosyası yükleyin!');
+        state.wizardStep = 2;
+      } else {
+        state.wizardStep = target;
+      }
+      if (state.wizardStep !== 4) stopArrPreview();
+      if (state.wizardStep === 4) buildSmartArrangementPlan();
       document.querySelectorAll('.wizard-step').forEach((el, idx) => {
         el.classList.toggle('hidden', idx + 1 !== state.wizardStep);
       });
       document.querySelectorAll('[data-wiz-tab]').forEach(btn => {
         const s = parseInt(btn.dataset.wizTab, 10);
         btn.className = s === state.wizardStep
-          ? 'wiz-pill rounded-xl px-2 py-2 font-bold bg-violet-600 text-white'
+          ? 'wiz-pill ds-wiz-active rounded-xl px-2 py-2 font-semibold transition'
           : (s < state.wizardStep
-            ? 'wiz-pill rounded-xl px-2 py-2 font-semibold bg-emerald-950/60 text-emerald-300 border border-emerald-500/30'
-            : 'wiz-pill rounded-xl px-2 py-2 font-medium bg-slate-900 text-slate-400 hover:text-slate-200');
+            ? 'wiz-pill ds-wiz-done rounded-xl px-2 py-2 font-semibold transition'
+            : 'wiz-pill ds-wiz-idle rounded-xl px-2 py-2 font-medium transition');
       });
       document.getElementById('btnWizardPrev').disabled = state.wizardStep === 1;
-      document.getElementById('btnWizardNext').disabled = state.wizardStep === 4;
-      document.getElementById('wizardStepLabel').textContent = `Adım ${state.wizardStep} / 4`;
+      document.getElementById('btnWizardNext').disabled = state.wizardStep === 5;
+      document.getElementById('wizardStepLabel').textContent = `Adım ${state.wizardStep} / 5`;
       updateWizardSummary();
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
@@ -2140,13 +3294,116 @@
     document.querySelectorAll('[data-wiz-tab]').forEach(b => {
       b.onclick = () => goToWizardStep(parseInt(b.dataset.wizTab, 10));
     });
+    document.getElementById('btnRefreshArrAI').onclick = () => { buildSmartArrangementPlan(); showToast('Aranje önerileri güncel kanal ayarlarına göre yenilendi.'); };
+    document.getElementById('btnArrPlayToggle').onclick = () => { if (arrPreviewPlaying) stopArrPreview(); else startArrPreview(); };
+    document.getElementById('btnArrPreviewBefore').onclick = () => {
+      state.arrPreviewMode = 'before';
+      document.getElementById('btnArrPreviewBefore').className = 'rounded-md bg-rose-600 px-3 py-1 text-white';
+      document.getElementById('btnArrPreviewAfter').className = 'rounded-md px-3 py-1 text-slate-400 hover:text-white';
+      document.getElementById('arrPreviewModeTag').textContent = 'MOD: ÖNCE (HAM/DÜZ)';
+    };
+    document.getElementById('btnArrPreviewAfter').onclick = () => {
+      state.arrPreviewMode = 'after';
+      document.getElementById('btnArrPreviewAfter').className = 'rounded-md bg-violet-600 px-3 py-1 text-white';
+      document.getElementById('btnArrPreviewBefore').className = 'rounded-md px-3 py-1 text-slate-400 hover:text-white';
+      document.getElementById('arrPreviewModeTag').textContent = 'MOD: SONRA (ARANJELİ)';
+    };
 
     setWorkflowMode('mix_master');
     goToWizardStep(1);
 
+
+    setInterval(() => {
+      const b = document.getElementById('statBpm')?.textContent;
+      const k = document.getElementById('statKey')?.textContent;
+      const l = document.getElementById('statLufs')?.textContent;
+      const lb = document.getElementById('dawLcdBpm');
+      const lk = document.getElementById('dawLcdKey');
+      const ll = document.getElementById('dawLcdLufs');
+      if (lb && b) lb.textContent = b;
+      if (lk && k) lk.textContent = k;
+      if (ll && l) ll.textContent = l;
+    }, 600);
+
+
+    async function applyManualBpmOrKey(newBpm, newKey) {
+      if (newBpm !== null && !isNaN(newBpm) && newBpm >= 40 && newBpm <= 250) {
+        state.bpm = Math.round(newBpm * 10) / 10;
+        if (state.analysis) state.analysis.bpm = state.bpm;
+        const sb = document.getElementById('statBpm');
+        const lb = document.getElementById('dawLcdBpm');
+        if (sb) sb.textContent = String(state.bpm);
+        if (lb) lb.textContent = String(state.bpm);
+      }
+      if (newKey) {
+        state.key = newKey;
+        if (state.analysis) state.analysis.key = newKey;
+        const sk = document.getElementById('statKey');
+        const lk = document.getElementById('dawLcdKey');
+        if (sk) sk.textContent = newKey;
+        if (lk) lk.textContent = newKey;
+      }
+      if (state.sessionId) {
+        try {
+          await fetch('/api/override_analysis', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ session_id: state.sessionId,
+            manual_bpm: (state.bpm && !isNaN(parseFloat(state.bpm))) ? parseFloat(state.bpm) : null,
+            manual_key: (document.getElementById("selManualKey")?.value || state.key || null), bpm: newBpm, key: newKey }),
+          });
+        } catch (_) {}
+      }
+      if (typeof buildSmartArrangementPlan === 'function') buildSmartArrangementPlan();
+    }
+
+    const inpManualBpm = document.getElementById('inpManualBpm');
+    if (inpManualBpm) {
+      inpManualBpm.addEventListener('change', () => {
+        const v = parseFloat(inpManualBpm.value);
+        if (!isNaN(v) && v >= 40 && v <= 250) {
+          applyManualBpmOrKey(v, null);
+          showToast(`BPM elle ${v} olarak güncellendi — mix buna göre yapılacak.`);
+        }
+      });
+    }
+    const selManualKey = document.getElementById('selManualKey');
+    if (selManualKey) {
+      selManualKey.addEventListener('change', () => {
+        if (selManualKey.value) {
+          applyManualBpmOrKey(null, selManualKey.value);
+          showToast(`Key elle "${selManualKey.value}" olarak güncellendi — mix buna göre yapılacak.`);
+        }
+      });
+    }
+
     pushHistory();
     renderAll();
   </script>
+
+    <div id="channelFxModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+    <div class="w-full max-w-lg rounded-2xl border border-fuchsia-500/40 bg-[#121622] p-5 shadow-2xl space-y-3">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+        <h3 id="fxModalTitle" class="text-sm font-bold text-white">Kanal Efektleri</h3>
+        <button id="btnCloseFxModal" class="text-slate-400 hover:text-white text-sm">✕</button>
+      </div>
+      <p class="text-[11px] text-slate-400">Seçtiğin efekt, bu kanalın rolüne göre otomatik hesaplanan en uygun dozajla uygulanır (alt frekanslar ve mono güvenliği korunur).</p>
+      <div class="rounded-xl border border-violet-500/35 bg-slate-900/80 p-3 flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <button type="button" id="btnFxPreviewPlay" class="rounded-lg bg-gradient-to-r from-violet-600 to-fuchsia-600 px-3 py-1.5 text-xs font-bold text-white hover:from-violet-500 hover:to-fuchsia-500">▶ Kanalı Dinle</button>
+          <span id="fxPreviewStatus" class="text-[10px] mono text-slate-400">Hazır</span>
+        </div>
+        <div class="inline-flex rounded-lg border border-slate-700 bg-slate-950 p-0.5 text-[11px] font-bold">
+          <button type="button" id="btnFxPrevBefore" class="rounded-md px-2.5 py-1 text-slate-400 hover:text-white">Önce (Ham)</button>
+          <button type="button" id="btnFxPrevAfter" class="rounded-md bg-violet-600 px-2.5 py-1 text-white">Sonra (Efektli)</button>
+        </div>
+      </div>
+      <div id="fxModalList" class="space-y-2 max-h-[52vh] overflow-y-auto pr-1"></div>
+      <div class="flex justify-end pt-2 border-t border-slate-800">
+        <button id="btnDoneFxModal" class="rounded-lg bg-violet-600 px-4 py-1.5 text-xs font-bold text-white hover:bg-violet-500">Tamam</button>
+      </div>
+    </div>
+  </div>
 
   <div id="updateModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
     <div class="w-full max-w-md rounded-2xl border border-violet-500/40 bg-[#121622] p-5 shadow-2xl">
@@ -2168,7 +3425,603 @@
       </div>
     </div>
   </div>
+
+  <!-- Auth Modal (Email + Password) -->
+  <div id="authModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/80 p-4 backdrop-blur-md">
+    <div class="ds-card w-full max-w-md p-5 space-y-4">
+      <div class="flex items-center justify-between border-b border-white/[0.06] pb-3">
+        <div>
+          <h3 class="text-sm font-bold tracking-tight text-white">Distorted Studio Hesabı</h3>
+          <p class="text-[11px] text-slate-400">E-posta ve şifrenle anında giriş yap veya ücretsiz hesap oluştur.</p>
+        </div>
+        <button id="btnCloseAuthModal" class="ds-btn-ghost rounded-lg px-2.5 py-1 text-xs">✕</button>
+      </div>
+
+      <div id="authLoggedInBox" class="hidden ds-subcard space-y-3 p-4">
+        <div class="flex items-center justify-between">
+          <div>
+            <div class="text-[10px] uppercase tracking-wider text-slate-500">Aktif Hesap</div>
+            <div id="authUserEmail" class="text-xs font-bold text-white mt-0.5">-</div>
+          </div>
+          <span id="authUserPlanBadge" class="rounded-full border border-amber-400/30 bg-amber-500/10 px-2.5 py-1 text-[11px] font-bold text-amber-300">Ücretsiz Plan</span>
+        </div>
+        <div class="flex gap-2 pt-1">
+          <button id="btnRefreshPlan" class="ds-btn-ghost flex-1 rounded-lg py-2 text-xs font-semibold">Planı Yenile</button>
+          <button id="btnLogout" class="rounded-lg border border-rose-500/35 bg-rose-500/10 px-4 py-2 text-xs font-bold text-rose-300 hover:bg-rose-500/20 transition">Çıkış Yap</button>
+        </div>
+      </div>
+
+      <div id="authFormBox" class="space-y-3">
+        <div class="ds-subcard grid grid-cols-2 gap-1.5 p-1 text-xs">
+          <button id="tabAuthLogin" type="button" class="ds-pill-active rounded-lg py-1.5 font-semibold transition">Giriş Yap</button>
+          <button id="tabAuthRegister" type="button" class="ds-pill-idle rounded-lg py-1.5 font-medium transition">Kayıt Ol</button>
+        </div>
+        <div class="space-y-2.5">
+          <label class="block text-[11px] font-medium text-slate-400">E-posta Adresi
+            <input id="authEmail" type="email" autocomplete="email" inputmode="email" placeholder="ornek@mail.com" class="mt-1 w-full rounded-lg border border-white/10 bg-[#05070b] px-3 py-2 text-xs text-white placeholder-slate-500" />
+          </label>
+          <label class="block text-[11px] font-medium text-slate-400">Şifre (en az 6 karakter)
+            <div class="relative mt-1">
+              <input id="authPassword" type="password" autocomplete="current-password" placeholder="••••••••" class="w-full rounded-lg border border-white/10 bg-[#05070b] pl-3 pr-9 py-2 text-xs text-white placeholder-slate-500" />
+              <button id="btnToggleAuthPass" type="button" title="Şifreyi Göster/Gizle" class="absolute inset-y-0 right-0 flex items-center px-2.5 text-slate-400 hover:text-white">
+                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+              </button>
+            </div>
+          </label>
+        </div>
+        <div id="authMsg" class="hidden rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-200 leading-relaxed"></div>
+        <button id="btnAuthSubmit" type="button" class="ds-btn-primary w-full rounded-xl py-2.5 text-xs font-bold">Giriş Yap</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Upgrade / Subscription Modal (Free vs Monthly Pro vs Yearly Pro) -->
+  <div id="upgradeModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+    <div class="w-full max-w-3xl rounded-2xl border border-slate-700 bg-[#111520] p-5 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
+      <div class="flex items-center justify-between">
+        <div>
+          <h3 class="text-base font-extrabold text-white">Distorted Studio Pro Planları</h3>
+          <p id="upgradeReasonText" class="text-xs text-slate-400">24-bit Master WAV, sınırsız stem, 320 kbps MP3 ve Ultra DSP motorunun kilidini aç.</p>
+        </div>
+        <button id="btnCloseUpgradeModal" class="rounded-lg px-2 py-1 text-slate-400 hover:bg-slate-800 hover:text-white">✕</button>
+      </div>
+
+      <div class="grid grid-cols-1 gap-3 md:grid-cols-3 text-xs">
+        <div class="rounded-xl border border-slate-800 bg-slate-900/60 p-4 flex flex-col justify-between space-y-3">
+          <div class="space-y-2">
+            <div class="text-xs font-bold text-slate-300">Ücretsiz Plan</div>
+            <div class="text-xl font-black text-white">0 ₺ <span class="text-[11px] font-normal text-slate-400">/ süresiz</span></div>
+            <ul class="space-y-1.5 text-[11px] text-slate-400 pt-1">
+              <li>✓ En fazla 4 stem yükleme</li>
+              <li>✓ 128 kbps MP3 dışa aktarma</li>
+              <li>✓ 15sn Hook önizleme</li>
+              <li class="text-slate-600">✕ 24-bit Master WAV &amp; Stem Paketi</li>
+              <li class="text-slate-600">✕ 320 kbps MP3 &amp; Ultra DSP</li>
+              <li class="text-slate-600">✕ Tam AI Aranje Zekâsı</li>
+            </ul>
+          </div>
+          <button id="btnStayFree" type="button" class="w-full rounded-lg border border-slate-700 py-2 text-[11px] font-semibold text-slate-300 hover:bg-slate-800">Ücretsiz Devam Et</button>
+        </div>
+
+        <div class="rounded-xl border border-violet-500/50 bg-violet-950/20 p-4 flex flex-col justify-between space-y-3">
+          <div class="space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-bold text-violet-300">Aylık Pro</span>
+              <span class="rounded bg-violet-600/30 px-2 py-0.5 text-[10px] font-bold text-violet-200">Esnek</span>
+            </div>
+            <div class="text-xl font-black text-white">Aylık Abonelik</div>
+            <ul class="space-y-1.5 text-[11px] text-slate-300 pt-1">
+              <li>✓ Sınırsız stem yükleme &amp; mix</li>
+              <li>✓ 24-bit Master WAV + Mixli Stemler</li>
+              <li>✓ 320 kbps MP3 dışa aktarma</li>
+              <li>✓ Ultra DSP (STFT Rebalance + Soothe2)</li>
+              <li>✓ 24-Bant Match EQ &amp; Tam AI Aranje</li>
+              <li>✓ İstediğin zaman iptal et</li>
+            </ul>
+          </div>
+          <button id="btnCheckoutMonthly" type="button" class="w-full rounded-xl bg-violet-600 py-2.5 text-xs font-extrabold text-white hover:bg-violet-500">Aylık Pro'ya Geç</button>
+        </div>
+
+        <div class="rounded-xl border border-amber-500/60 bg-gradient-to-b from-amber-500/15 to-fuchsia-500/10 p-4 flex flex-col justify-between space-y-3">
+          <div class="space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-bold text-amber-300">Yıllık Pro</span>
+              <span class="rounded bg-amber-500 px-2 py-0.5 text-[10px] font-black text-slate-950">%35 İndirim</span>
+            </div>
+            <div class="text-xl font-black text-white">Yıllık Avantaj</div>
+            <ul class="space-y-1.5 text-[11px] text-slate-200 pt-1">
+              <li>✓ Aylık Pro'daki tüm özellikler</li>
+              <li>✓ Sınırsız stem + 24-bit WAV + 320k MP3</li>
+              <li>✓ Ultra DSP &amp; Tam AI Aranje Zekâsı</li>
+              <li>✓ Tüm yıl boyunca öncelikli bulut güncellemeleri</li>
+              <li>✓ 4 ay ücretsiz kullanım avantajı</li>
+            </ul>
+          </div>
+          <button id="btnCheckoutYearly" type="button" class="w-full rounded-xl bg-gradient-to-r from-amber-500 to-fuchsia-500 py-2.5 text-xs font-extrabold text-slate-950 hover:from-amber-400 hover:to-fuchsia-400">Yıllık Pro'ya Geç ★</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <script>
+    
+    const SB_URL = 'https://xyiplkzhxweucvruaast.supabase.co';
+    const SB_KEY = 'sb_publishable_mzRwUGxMHHXEHBfbXWDZVw_I3n5uKyT';
+
+    let authState = {
+      auth_enabled: true,
+      configured: true,
+      logged_in: false,
+      email: '',
+      plan: 'free',
+      is_pro: false,
+      enforce_limits: false,
+      free_limits: { max_stems: 4, allow_wav_24bit: false, allow_mp3_320: false, allow_ultra_dsp: false, allow_ai_arrange: false },
+      checkout_monthly_url: '',
+      checkout_yearly_url: '',
+    };
+    let authMode = 'login';
+
+    function localizeAuthError(rawMsg) {
+      const m = String(rawMsg || '').toLowerCase();
+      if (!m) return 'İşlem sırasında bir hata oluştu.';
+      if (m.includes('invalid login credentials') || m.includes('invalid_credentials')) return 'E-posta veya şifre hatalı.';
+      if (m.includes('user already registered') || m.includes('already been registered')) return 'Bu e-posta ile zaten bir hesap var. Giriş Yap sekmesini kullanabilirsin.';
+      if (m.includes('email not confirmed')) return 'E-posta adresin henüz doğrulanmamış. Gelen kutundaki onay bağlantısına tıkla.';
+      if (m.includes('password should be at least')) return 'Şifre en az 6 karakter olmalıdır.';
+      if (m.includes('rate limit') || m.includes('too many requests')) return 'Çok fazla deneme yapıldı. Lütfen kısa bir süre bekleyip tekrar dene.';
+      if (m.includes('unable to validate email')) return 'Lütfen geçerli bir e-posta adresi girin.';
+      return String(rawMsg);
+    }
+
+    function readAuthCache() {
+      try {
+        const raw = localStorage.getItem('ds_auth_cache');
+        return raw ? JSON.parse(raw) : null;
+      } catch (_) { return null; }
+    }
+
+    function writeAuthCache(obj) {
+      try {
+        if (obj) localStorage.setItem('ds_auth_cache', JSON.stringify(obj));
+        else localStorage.removeItem('ds_auth_cache');
+      } catch (_) {}
+    }
+
+    function buildClientAuthState(email, plan) {
+      const p = (plan === 'pro_monthly' || plan === 'pro_yearly') ? plan : 'free';
+      const isPro = p !== 'free';
+      return {
+        auth_enabled: true,
+        configured: true,
+        logged_in: true,
+        email: email || '',
+        plan: p,
+        is_pro: isPro,
+        enforce_limits: !isPro,
+        free_limits: authState.free_limits || { max_stems: 4, allow_wav_24bit: false, allow_mp3_320: false, allow_ultra_dsp: false, allow_ai_arrange: false },
+        checkout_monthly_url: authState.checkout_monthly_url || '',
+        checkout_yearly_url: authState.checkout_yearly_url || '',
+        _loaded: true,
+      };
+    }
+
+    function openAuthModal(mode = 'login') {
+      authMode = mode;
+      const m = document.getElementById('authModal');
+      const loggedBox = document.getElementById('authLoggedInBox');
+      const formBox = document.getElementById('authFormBox');
+      const msg = document.getElementById('authMsg');
+      msg.classList.add('hidden');
+      if (authState.logged_in) {
+        loggedBox.classList.remove('hidden');
+        formBox.classList.add('hidden');
+        document.getElementById('authUserEmail').textContent = authState.email || '-';
+        const planLabel = authState.plan === 'pro_yearly' ? 'PRO YILLIK ★' : (authState.plan === 'pro_monthly' ? 'PRO AYLIK ★' : 'Ücretsiz Plan');
+        document.getElementById('authUserPlanBadge').textContent = planLabel;
+      } else {
+        loggedBox.classList.add('hidden');
+        formBox.classList.remove('hidden');
+        const isReg = authMode === 'register';
+        document.getElementById('tabAuthLogin').className = isReg ? 'ds-pill-idle rounded-lg py-1.5 font-medium transition' : 'ds-pill-active rounded-lg py-1.5 font-semibold transition';
+        document.getElementById('tabAuthRegister').className = isReg ? 'ds-pill-active rounded-lg py-1.5 font-semibold transition' : 'ds-pill-idle rounded-lg py-1.5 font-medium transition';
+        document.getElementById('btnAuthSubmit').textContent = isReg ? 'Ücretsiz Hesap Oluştur' : 'Giriş Yap';
+        const passEl = document.getElementById('authPassword');
+        if (passEl) passEl.setAttribute('autocomplete', isReg ? 'new-password' : 'current-password');
+        const emailEl = document.getElementById('authEmail');
+        if (emailEl && !emailEl.value) {
+          try {
+            const last = localStorage.getItem('ds_last_email');
+            if (last) emailEl.value = last;
+          } catch (_) {}
+        }
+        setTimeout(() => {
+          if (emailEl && !emailEl.value) emailEl.focus();
+          else if (passEl) passEl.focus();
+        }, 40);
+      }
+      m.classList.remove('hidden');
+      m.classList.add('flex');
+    }
+
+    function openUpgradeModal(reason = '') {
+      const m = document.getElementById('upgradeModal');
+      if (reason) document.getElementById('upgradeReasonText').textContent = reason;
+      m.classList.remove('hidden');
+      m.classList.add('flex');
+    }
+
+
+    function enforceAuthGate() {
+      const mainEl = document.querySelector('main');
+      const closeBtn = document.getElementById('btnCloseAuthModal');
+      const loggedIn = Boolean(authState && authState.logged_in);
+      if (mainEl) {
+        mainEl.classList.toggle('pointer-events-none', !loggedIn);
+        mainEl.classList.toggle('blur-sm', !loggedIn);
+        mainEl.classList.toggle('select-none', !loggedIn);
+      }
+      if (closeBtn) {
+        closeBtn.classList.toggle('hidden', !loggedIn);
+      }
+      if (!loggedIn) {
+        const m = document.getElementById('authModal');
+        if (m && m.classList.contains('hidden')) {
+          openAuthModal('login');
+        }
+      }
+    }
+
+    function applyPlanUI() {
+      const btnAuth = document.getElementById('btnAuthAccount');
+      const btnUp = document.getElementById('btnUpgradePlan');
+      if (btnAuth) {
+        btnAuth.textContent = authState.logged_in ? (authState.email.split('@')[0] || 'Hesabım') : 'Giriş Yap';
+      }
+      if (btnUp) {
+        if (authState.is_pro) {
+          btnUp.textContent = authState.plan === 'pro_yearly' ? 'PRO YILLIK ★' : 'PRO AYLIK ★';
+          btnUp.className = 'rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-3 py-1.5 text-[11px] font-bold text-emerald-300';
+        } else {
+          btnUp.textContent = "Ücretsiz • Pro'ya Geç";
+          btnUp.className = 'rounded-lg border border-amber-400/30 bg-amber-500/10 px-3 py-1.5 text-[11px] font-semibold text-amber-200 hover:bg-amber-500/20 transition';
+        }
+      }
+      enforceAuthGate();
+      const selMp3 = document.getElementById('selMp3Bitrate');
+      if (selMp3 && selMp3.options.length >= 2) {
+        const opt320 = Array.from(selMp3.options).find(o => o.value === '320');
+        if (opt320) {
+          if (authState.enforce_limits) {
+            opt320.textContent = '320k MP3 (Pro ★)';
+            if (selMp3.value === '320') selMp3.value = '128';
+          } else {
+            opt320.textContent = '320k MP3';
+          }
+        }
+      }
+    }
+
+    async function fetchPlanFast(uid, accessToken, timeoutMs = 4500) {
+      if (!uid || !accessToken) return null;
+      const ctrl = new AbortController();
+      const t = setTimeout(() => ctrl.abort(), timeoutMs);
+      try {
+        const res = await fetch(`${SB_URL}/rest/v1/user_plans?user_id=eq.${encodeURIComponent(uid)}&select=plan`, {
+          headers: { 'apikey': SB_KEY, 'Authorization': `Bearer ${accessToken}` },
+          cache: 'no-store',
+          signal: ctrl.signal,
+        });
+        if (res.status === 401) return { unauthorized: true };
+        if (!res.ok) return null;
+        const rows = await res.json();
+        return { plan: (Array.isArray(rows) && rows.length && rows[0].plan) ? rows[0].plan : 'free' };
+      } catch (_) {
+        return null;
+      } finally {
+        clearTimeout(t);
+      }
+    }
+
+    async function refreshSessionToken(refreshToken) {
+      if (!refreshToken) return null;
+      const ctrl = new AbortController();
+      const t = setTimeout(() => ctrl.abort(), 6000);
+      try {
+        const res = await fetch(`${SB_URL}/auth/v1/token?grant_type=refresh_token`, {
+          method: 'POST',
+          headers: { 'apikey': SB_KEY, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ refresh_token: refreshToken }),
+          signal: ctrl.signal,
+        });
+        if (!res.ok) return null;
+        return await res.json();
+      } catch (_) {
+        return null;
+      } finally {
+        clearTimeout(t);
+      }
+    }
+
+    async function syncSessionToLocal(payload) {
+      try {
+        const res = await fetch('/api/auth/sync_session', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        if (res.ok) return await res.json();
+      } catch (_) {}
+      return null;
+    }
+
+    async function refreshAuthStatus(forceOnline = false) {
+      try {
+        let cachedObj = readAuthCache();
+        // 0ms Optimistic UI Paint from localStorage
+        if (cachedObj && cachedObj.access_token && cachedObj.user) {
+          authState = buildClientAuthState(cachedObj.user.email || '', cachedObj.plan || 'free');
+          applyPlanUI();
+        }
+
+        // Silent token refresh if near/past expiry
+        const nowSec = Math.floor(Date.now() / 1000);
+        if (cachedObj && cachedObj.refresh_token && cachedObj.expires_at && nowSec >= (cachedObj.expires_at - 180)) {
+          const ref = await refreshSessionToken(cachedObj.refresh_token);
+          if (ref && ref.access_token) {
+            cachedObj.access_token = ref.access_token;
+            cachedObj.refresh_token = ref.refresh_token || cachedObj.refresh_token;
+            cachedObj.user = ref.user || cachedObj.user;
+            cachedObj.expires_at = ref.expires_at || (nowSec + (ref.expires_in || 3600));
+            writeAuthCache(cachedObj);
+          }
+        }
+
+        if (cachedObj && cachedObj.access_token && cachedObj.user && cachedObj.user.id) {
+          let planRes = await fetchPlanFast(cachedObj.user.id, cachedObj.access_token, 7000);
+          if (planRes && planRes.unauthorized && cachedObj.refresh_token) {
+            const ref = await refreshSessionToken(cachedObj.refresh_token);
+            if (ref && ref.access_token) {
+              cachedObj.access_token = ref.access_token;
+              cachedObj.refresh_token = ref.refresh_token || cachedObj.refresh_token;
+              cachedObj.expires_at = ref.expires_at || (nowSec + (ref.expires_in || 3600));
+              writeAuthCache(cachedObj);
+              planRes = await fetchPlanFast(cachedObj.user.id, cachedObj.access_token, 7000);
+            }
+          }
+          if (planRes && planRes.plan) {
+            cachedObj.plan = planRes.plan;
+            writeAuthCache(cachedObj);
+            authState = buildClientAuthState(cachedObj.user.email || '', cachedObj.plan);
+            applyPlanUI();
+          }
+        }
+
+        if (cachedObj && cachedObj.access_token && (forceOnline || !authState._syncedOnce)) {
+          const st = await syncSessionToLocal(cachedObj);
+          if (st) {
+            // Yerel sunucu henuz guncel plani almadiysa Chrome'daki guncel plani koru
+            if (cachedObj.plan && cachedObj.plan !== 'free' && st.plan === 'free') {
+              st.plan = cachedObj.plan;
+              st.is_pro = true;
+              st.enforce_limits = false;
+            }
+            authState = st;
+            authState._loaded = true;
+            authState._syncedOnce = true;
+            applyPlanUI();
+          }
+        } else if (!cachedObj) {
+          try {
+            const res = await fetch('/api/auth/status', { cache: 'no-store' });
+            if (res.ok) {
+              authState = await res.json();
+              authState._loaded = true;
+              applyPlanUI();
+            } else {
+              enforceAuthGate();
+            }
+          } catch (_) {}
+        }
+      } catch (_) {}
+    }
+
+    document.querySelectorAll('.s3-tab-btn').forEach(btn => {
+      btn.onclick = () => {
+        const target = btn.getAttribute('data-s3tab');
+        document.querySelectorAll('.s3-panel').forEach(p => p.classList.add('hidden'));
+        document.getElementById(target)?.classList.remove('hidden');
+        document.querySelectorAll('.s3-tab-btn').forEach(b => {
+          b.className = b === btn
+            ? 's3-tab-btn ds-pill-active rounded-lg px-3 py-1.5 text-xs font-semibold transition'
+            : 's3-tab-btn ds-pill-idle rounded-lg px-3 py-1.5 text-xs font-medium transition';
+        });
+      };
+    });
+
+    (function initAuthAndPlans() {
+      document.getElementById('btnAuthAccount').onclick = () => openAuthModal('login');
+      document.getElementById('btnUpgradePlan').onclick = () => openUpgradeModal();
+      document.getElementById('btnCloseAuthModal').onclick = () => { if (!authState.logged_in) return; const m = document.getElementById('authModal'); m.classList.add('hidden'); m.classList.remove('flex'); };
+      document.getElementById('btnCloseUpgradeModal').onclick = () => { const m = document.getElementById('upgradeModal'); m.classList.add('hidden'); m.classList.remove('flex'); };
+      document.getElementById('btnStayFree').onclick = () => { const m = document.getElementById('upgradeModal'); m.classList.add('hidden'); m.classList.remove('flex'); };
+      document.getElementById('tabAuthLogin').onclick = () => openAuthModal('login');
+      document.getElementById('tabAuthRegister').onclick = () => openAuthModal('register');
+
+      const btnTogglePass = document.getElementById('btnToggleAuthPass');
+      if (btnTogglePass) {
+        btnTogglePass.onclick = () => {
+          const inp = document.getElementById('authPassword');
+          if (inp) inp.type = inp.type === 'password' ? 'text' : 'password';
+        };
+      }
+
+      const authEmailInp = document.getElementById('authEmail');
+      const authPassInp = document.getElementById('authPassword');
+      if (authEmailInp) {
+        authEmailInp.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            if (authPassInp && !authPassInp.value) authPassInp.focus();
+            else document.getElementById('btnAuthSubmit').click();
+          }
+        });
+      }
+      if (authPassInp) {
+        authPassInp.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            document.getElementById('btnAuthSubmit').click();
+          }
+        });
+      }
+
+      document.getElementById('btnAuthSubmit').onclick = async () => {
+        const btn = document.getElementById('btnAuthSubmit');
+        const email = (document.getElementById('authEmail').value || '').trim();
+        const password = document.getElementById('authPassword').value || '';
+        const msg = document.getElementById('authMsg');
+        msg.classList.add('hidden');
+        if (!email || !email.includes('@')) {
+          msg.textContent = 'Lütfen geçerli bir e-posta adresi girin.';
+          msg.classList.remove('hidden');
+          return;
+        }
+        if (password.length < 6) {
+          msg.textContent = 'Şifre en az 6 karakter olmalıdır.';
+          msg.classList.remove('hidden');
+          return;
+        }
+        try { localStorage.setItem('ds_last_email', email); } catch (_) {}
+
+        const origText = btn.textContent;
+        btn.disabled = true;
+        btn.textContent = authMode === 'register' ? 'Hesap oluşturuluyor...' : 'Giriş yapılıyor...';
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 14000);
+        try {
+          const sbEp = authMode === 'register' ? '/auth/v1/signup' : '/auth/v1/token?grant_type=password';
+          const sbRes = await fetch(SB_URL + sbEp, {
+            method: 'POST',
+            headers: { 'apikey': SB_KEY, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email, password }),
+            signal: ctrl.signal,
+          });
+          let sbData = {};
+          try { sbData = await sbRes.json(); } catch (_) { sbData = {}; }
+          if (!sbRes.ok) {
+            throw new Error(localizeAuthError(sbData.error_description || sbData.msg || sbData.message));
+          }
+          if (authMode === 'register' && !sbData.access_token) {
+            msg.textContent = 'Kayıt oluşturuldu! E-posta kutundaki doğrulama bağlantısına tıkladıktan sonra giriş yapabilirsin.';
+            msg.classList.remove('hidden');
+            return;
+          }
+
+          const nowSec = Math.floor(Date.now() / 1000);
+          const sessionPayload = {
+            access_token: sbData.access_token,
+            refresh_token: sbData.refresh_token || '',
+            expires_at: sbData.expires_at || (nowSec + (sbData.expires_in || 3600)),
+            user: sbData.user || { email },
+            plan: 'free',
+          };
+
+          // Optimistic instant login: save cache, close modal, update UI in 0ms
+          writeAuthCache(sessionPayload);
+          authState = buildClientAuthState(sessionPayload.user.email || email, 'free');
+          applyPlanUI();
+          const m = document.getElementById('authModal');
+          m.classList.add('hidden');
+          m.classList.remove('flex');
+          if (typeof showToast === 'function') {
+            showToast(authMode === 'register' ? 'Hesap oluşturuldu ve giriş yapıldı!' : 'Giriş başarılı!');
+          }
+
+          // Background non-blocking parallel plan check + local server sync
+          const uid = (sbData.user && sbData.user.id) || '';
+          Promise.allSettled([
+            fetchPlanFast(uid, sbData.access_token, 7000),
+            syncSessionToLocal(sessionPayload),
+          ]).then(async ([planOut]) => {
+            if (planOut.status === 'fulfilled' && planOut.value && planOut.value.plan) {
+              sessionPayload.plan = planOut.value.plan;
+              writeAuthCache(sessionPayload);
+              authState = buildClientAuthState(sessionPayload.user.email || email, sessionPayload.plan);
+              applyPlanUI();
+              await syncSessionToLocal(sessionPayload);
+            }
+          });
+        } catch (err) {
+          msg.textContent = err.name === 'AbortError'
+            ? 'Bağlantı zaman aşımına uğradı. İnternetini kontrol edip tekrar dene.'
+            : (String(err.message || '').includes('Failed to fetch')
+                ? 'Sunucuya ulaşılamadı. İnternet bağlantını kontrol et.'
+                : (err.message || 'Bilinmeyen hata.'));
+          msg.classList.remove('hidden');
+        } finally {
+          clearTimeout(timer);
+          btn.disabled = false;
+          btn.textContent = origText;
+        }
+      };
+
+      document.getElementById('btnLogout').onclick = async () => {
+        writeAuthCache(null);
+        authState = {
+          auth_enabled: true, configured: true, logged_in: false,
+          email: '', plan: 'free', is_pro: false, enforce_limits: true,
+          free_limits: authState.free_limits,
+          checkout_monthly_url: authState.checkout_monthly_url || '',
+          checkout_yearly_url: authState.checkout_yearly_url || '',
+        };
+        applyPlanUI();
+        openAuthModal('login');
+        showToast('Çıkış yapıldı.');
+        try { await fetch('/api/auth/logout', { method: 'POST' }); } catch (_) {}
+      };
+
+      document.getElementById('btnRefreshPlan').onclick = async () => {
+        const b = document.getElementById('btnRefreshPlan');
+        b.disabled = true;
+        b.textContent = 'Kontrol ediliyor...';
+        await refreshAuthStatus(true);
+        b.disabled = false;
+        b.textContent = 'Planı Yenile';
+        openAuthModal('login');
+        if (typeof showToast === 'function') showToast(authState.is_pro ? 'Pro plan aktif edildi!' : 'Plan durumu güncellendi.');
+      };
+
+      document.getElementById('btnCheckoutMonthly').onclick = () => {
+        if (authState.checkout_monthly_url) {
+          window.open(authState.checkout_monthly_url, '_blank');
+        } else {
+          showToast('Aylık Pro ödeme bağlantısı henüz tanımlanmadı (auth_config.json).');
+        }
+      };
+      document.getElementById('btnCheckoutYearly').onclick = () => {
+        if (authState.checkout_yearly_url) {
+          window.open(authState.checkout_yearly_url, '_blank');
+        } else {
+          showToast('Yıllık Pro ödeme bağlantısı henüz tanımlanmadı (auth_config.json).');
+        }
+      };
+
+      enforceAuthGate();
+      const selMp3 = document.getElementById('selMp3Bitrate');
+      if (selMp3) {
+        selMp3.addEventListener('change', () => {
+          if (authState.enforce_limits && selMp3.value === '320') {
+            selMp3.value = '128';
+            openUpgradeModal('320 kbps MP3 dışa aktarma yalnızca Pro planda açıktır.');
+          }
+        });
+      }
+
+      if (!readAuthCache()) enforceAuthGate();
+      refreshAuthStatus();
+    })();
+
     (function initCloudUpdater() {
       const badge = document.getElementById('btnUpdateBadge');
       const modal = document.getElementById('updateModal');
@@ -2206,6 +4059,21 @@
         } catch (_) {}
       }
 
+      document.getElementById('btnCloseFxModal').onclick = () => { stopFxChannelPreview(); const m = document.getElementById('channelFxModal'); m.classList.add('hidden'); m.classList.remove('flex'); };
+      document.getElementById('btnDoneFxModal').onclick = () => { stopFxChannelPreview(); const m = document.getElementById('channelFxModal'); m.classList.add('hidden'); m.classList.remove('flex'); };
+      document.getElementById('btnFxPreviewPlay').onclick = () => { if (fxPrevPlaying) stopFxChannelPreview(); else if (fxPrevStemId) startFxChannelPreview(fxPrevStemId); };
+      document.getElementById('btnFxPrevBefore').onclick = () => {
+        fxPrevMode = 'before';
+        document.getElementById('btnFxPrevBefore').className = 'rounded-md bg-rose-600 px-2.5 py-1 text-white';
+        document.getElementById('btnFxPrevAfter').className = 'rounded-md px-2.5 py-1 text-slate-400 hover:text-white';
+        updateFxPreviewRouting();
+      };
+      document.getElementById('btnFxPrevAfter').onclick = () => {
+        fxPrevMode = 'after';
+        document.getElementById('btnFxPrevAfter').className = 'rounded-md bg-violet-600 px-2.5 py-1 text-white';
+        document.getElementById('btnFxPrevBefore').className = 'rounded-md px-2.5 py-1 text-slate-400 hover:text-white';
+        updateFxPreviewRouting();
+      };
       document.getElementById('btnCloseUpdateModal').onclick = () => { modal.classList.add('hidden'); modal.classList.remove('flex'); };
       document.getElementById('btnCancelUpdate').onclick = () => { modal.classList.add('hidden'); modal.classList.remove('flex'); };
       document.getElementById('btnInstallUpdate').onclick = async () => {

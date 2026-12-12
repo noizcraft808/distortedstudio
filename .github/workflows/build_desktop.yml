@@ -23,9 +23,8 @@ jobs:
             --paths "mobile_pydroid" `
             --hidden-import pydroid_app `
             --add-data "templates;templates" `
-            --add-data "dsp;dsp" `
-            --add-data "mobile_pydroid;mobile_pydroid" `
             --add-data "version.json;." `
+            --add-data "auth_config.json;." `
             --collect-all imageio_ffmpeg `
             desktop_exe/desktop_app.py
       - name: Install Inno Setup
@@ -55,9 +54,8 @@ jobs:
             --paths "mobile_pydroid" \
             --hidden-import pydroid_app \
             --add-data "templates:templates" \
-            --add-data "dsp:dsp" \
-            --add-data "mobile_pydroid:mobile_pydroid" \
             --add-data "version.json:." \
+            --add-data "auth_config.json:." \
             --collect-all imageio_ffmpeg \
             desktop_exe/desktop_app.py
       - name: Upload macOS Artifact
