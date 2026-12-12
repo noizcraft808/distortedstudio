@@ -221,6 +221,17 @@ def measure_spatial_metrics(audio: np.ndarray, sr: int) -> Dict[str, object]:
     }
 
 
+
+def _apply_constant_power_pan(audio: np.ndarray, pan: float) -> np.ndarray:
+    """Apply mono-safe constant-power panning (-1.0 left .. +1.0 right) keeping <120Hz centered."""
+    pan = float(np.clip(pan, -0.45, 0.45))
+    if abs(pan) < 0.01:
+        return audio
+    theta = (pan + 1.0) * (np.pi / 4.0)
+    gl = float(np.cos(theta) * np.sqrt(2.0))
+    gr = float(np.sin(theta) * np.sqrt(2.0))
+    return np.vstack([audio[0] * gl, audio[1] * gr])
+
 def process_spatial_stage(
     stems: List[AudioStem],
     genre_width_mult: float = 1.0,
@@ -232,6 +243,10 @@ def process_spatial_stage(
     """
     logs: List[str] = []
     width_factor = (0.75 + 0.65 * macro_width) * genre_width_mult
+    hat_idx = 0
+    perc_idx = 0
+    mel_idx = 0
+    mel_roles = {"piano", "keys", "synth", "lead", "arp", "pluck", "bell", "guitar_clean", "guitar_heavy", "flute_woodwind", "ethnic", "melody"}
 
     for st in stems:
         if st.diagnostics.is_empty or st.locked:
@@ -266,6 +281,23 @@ def process_spatial_stage(
 
             target_w = role_w * width_factor
             x = _apply_band_width_map(x, sr, target_w)
+
+            # Balanced static stage placement (never panned extreme, alternates L/R)
+            pan_val = 0.0
+            if role == "hat":
+                pan_val = 0.14 if (hat_idx % 2 == 0) else -0.14
+                hat_idx += 1
+            elif role in {"perc", "tom", "cymbal"}:
+                pan_val = -0.20 if (perc_idx % 2 == 0) else 0.20
+                perc_idx += 1
+            elif role in mel_roles:
+                pan_offsets = [-0.16, 0.16, -0.24, 0.24]
+                pan_val = pan_offsets[mel_idx % len(pan_offsets)]
+                mel_idx += 1
+            if abs(pan_val) >= 0.01:
+                x = _apply_constant_power_pan(x, pan_val)
+                x = _mono_below(x, sr, 120.0)
+                st.decision_log.append(f"Sahne konumlandırma: {'Sağ' if pan_val > 0 else 'Sol'} %{int(abs(pan_val)*100)} (mono-güvenli).")
 
             # Safety gate: check correlation in 250Hz-8kHz; roll back if negative
             metrics = measure_spatial_metrics(x, sr)

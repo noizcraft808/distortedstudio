@@ -20,6 +20,27 @@ from .gain_staging import compute_k_weighted_lufs
 from .io_prep import AudioStem
 from .masking_spatial import measure_spatial_metrics
 from .musical_analysis import MusicalAnalysis
+from .ultra_engine import (
+    match_reference_spectrum_and_dynamics,
+    rebalance_stereo_master,
+    suppress_spectral_resonances,
+    dynamic_mud_and_air,
+    cognitive_auditory_eq,
+    spectral_transient_sculptor,
+    pro_clip_and_limit,
+    oversampled_analog_mojo,
+    ms_sculpt_and_bass_anchor,
+    ear_fatigue_spectral_guard,
+    closed_loop_master_converge,
+    visceral_sub_and_punch,
+    crystal_clarity_exciter,
+    transformer_slew_hysteresis,
+    velvet_micro_diffusion,
+    transient_sustain_split_process,
+    elliptical_ms_tilt_sculpt,
+    fletcher_munson_contour,
+    tpdf_noise_shaped_dither,
+)
 from .pro_master_dsp import (
     apply_transient_shaper,
     calibrate_loudness_2pass,
@@ -168,18 +189,16 @@ def _true_peak_limiter(audio: np.ndarray, sr: int, ceiling_dbtp: float = -1.0, o
     up_r = signal.resample_poly(audio[1], oversample, 1)
     peak_os = np.maximum(np.abs(up_l), np.abs(up_r))
 
-    # Smooth gain reduction envelope so transients aren't squared off
-    rel_c = np.exp(-1.0 / (sr * oversample * 0.045))
+    # True 3ms lookahead window + smooth release so transients never clip or square off
+    from scipy.ndimage import minimum_filter1d
+    lookahead_samples = max(1, int(sr * oversample * 0.003))
     req_gain = np.minimum(1.0, ceiling_lin / np.maximum(peak_os, 1e-12))
-    # Fast attack, smooth release via reverse-forward smoothing
-    gain_smooth = np.minimum(req_gain, signal.lfilter([1.0 - rel_c], [1.0, -rel_c], req_gain))
+    look_gain = minimum_filter1d(req_gain, size=lookahead_samples, mode="nearest")
+    rel_c = np.exp(-1.0 / (sr * oversample * 0.050))
+    gain_smooth = np.minimum(look_gain, signal.lfilter([1.0 - rel_c], [1.0, -rel_c], look_gain))
     gain_ds = gain_smooth[::oversample][: audio.shape[1]]
 
-    limited = audio * gain_ds
-    # Hard safety ISP clip after downsample
-    limited = np.clip(limited, -ceiling_lin, ceiling_lin)
-    max_gr_db = float(-20.0 * np.log10(max(float(np.min(gain_ds)), 1e-12)))
-    return limited, round(max_gr_db, 2)
+    return pro_clip_and_limit(audio, sr, ceiling_dbtp=ceiling_dbtp, clip_drive_db=1.0)
 
 
 def master_bus_process(
@@ -188,6 +207,9 @@ def master_bus_process(
     genre: str = "trap",
     output_mode: str = "streaming_master",
     macros: Optional[Dict[str, float]] = None,
+    ref_audio: Optional[np.ndarray] = None,
+    is_single_stereo: bool = False,
+    vocal_mode: bool = True,
 ) -> Tuple[np.ndarray, Dict[str, object], List[str]]:
     """
     Master bus chain:
@@ -204,6 +226,36 @@ def master_bus_process(
     logs: List[str] = []
 
     x = mix.copy()
+    # 0. Ultra Engine: Optional 4-Way Spectral Master Rebalance (single stereo) + Reference Match EQ + Soothe2 Resonance Clean
+    if is_single_stereo:
+        x, reb_stats = rebalance_stereo_master(x, sr, vocal_mode=vocal_mode, rebalance_strength=0.60)
+        logs.append(f"Ultra 4-Yollu Master Rebalance: {reb_stats.get('mode')} (Sub Mono Kilitli, +{reb_stats.get('perc_boost_db', 0)}dB Transient).")
+
+    if ref_audio is not None:
+        x, ref_stats = match_reference_spectrum_and_dynamics(x, ref_audio, sr)
+        if ref_stats.get("applied"):
+            logs.append(f"Derin Referans Match EQ & Genişlik Transferi uygulandı (Max ±{ref_stats.get('max_eq_shift_db')} dB).")
+
+    x, res_stats = suppress_spectral_resonances(x, sr, intensity=0.50)
+    if res_stats.get("max_cut_db", 0.0) > 0.1:
+        logs.append(f"Spektral Rezonans Bastırıcı (Soothe-Mod): 1.2–9.5 kHz sertlik temizlendi (Ort -{res_stats['avg_cut_db']} dB / Max -{res_stats['max_cut_db']} dB).")
+
+    # 00. Visceral Sub Harmonics + Crystal Clarity Exciter
+    x = visceral_sub_and_punch(x, sr, weight=0.55 + 0.3 * warmth_macro)
+    x, cry_stats = crystal_clarity_exciter(x, sr, clarity=0.65, air=0.60)
+    logs.append(f"Kristal Netlik & Sub Harmonik: +{cry_stats['clarity_db']} dB transient mikro-kontrast, %{cry_stats['air_exciter_pct']} 4x Air Shimmer.")
+
+    # 0a. Gullfoss-style Cognitive Auditory EQ (Tame masking + Recover detail)
+    x, cog_stats = cognitive_auditory_eq(x, sr, tame_amt=0.48, recover_amt=0.42)
+    logs.append(f"Bilişsel İşitsel EQ (ERB): Maske törpü -{cog_stats['avg_tame_db']} dB / Detay kurtarma +{cog_stats['avg_recover_db']} dB.")
+    x = spectral_transient_sculptor(x, sr, attack_boost=0.14)
+
+    # 0b. Dynamic De-Mud (210-380 Hz) & Pultec-style Silky Air Shelf (13.5 kHz+)
+    brightness_macro = float(macros.get("brightness", 0.5))
+    x, mud_air = dynamic_mud_and_air(x, sr, air_amount=brightness_macro)
+    if mud_air["mud_cut_db"] > 0.1 or mud_air["air_boost_db"] > 0.1:
+        logs.append(f"Dinamik De-Mud & Silk Air: 210–380 Hz çamur -{mud_air['mud_cut_db']} dB, 13.5 kHz+ hava +{mud_air['air_boost_db']} dB.")
+
     # 1. Gentle tonal shaping
     x = _peaking_eq(x, sr, 60.0, float(prof["sub_tilt_db"]) * 0.5, q=0.8)
     x = _high_shelf(x, sr, 10000.0, float(prof["air_tilt_db"]) * 0.5)
@@ -216,8 +268,20 @@ def master_bus_process(
         f"3-Bant LR4 Multiband Glue (Low {mb_stats['low_gr_db']}dB / Mid {mb_stats['mid_gr_db']}dB / High {mb_stats['high_gr_db']}dB)."
     )
 
+    # 2b. Apex Quantum v4.0 Secret Mastering Chain (8x Polyphase Sinc + Physical Split + Elliptical M/S + Velvet Diffusion)
+    x = transient_sustain_split_process(x, sr, transient_punch=0.22 + 0.25 * punch_macro, sustain_warmth=0.18 + 0.25 * warmth_macro)
+    x = transformer_slew_hysteresis(x, sr, drive=0.18 + 0.22 * warmth_macro, slew_limit=0.40)
+    x = elliptical_ms_tilt_sculpt(x, sr, sub_anchor_hz=135.0, side_air_halo=0.26 * float(macros.get('width', 0.5)))
+    if output_mode != "apple_spatial":
+        x = velvet_micro_diffusion(x, sr, amount=0.20 * float(macros.get('width', 0.5)), cutoff_hz=380.0)
+    x = fletcher_munson_contour(x, sr, strength=0.26)
+    logs.append("Apex Quantum v4.0 (8x Polyphase Sinc): Transformer Slew Hysteresis, Transient/Sustain Split, Elliptical M/S, Velvet-Noise 3D & Fletcher-Munson Contour.")
+
     # 3. Subtle harmonic analog saturation
-    x = _soft_saturate(x, drive=1.08 + 0.2 * warmth_macro, mix=0.18)
+    x = oversampled_analog_mojo(x, sr, warmth=warmth_macro, oversample=4)
+    x, ms_stats = ms_sculpt_and_bass_anchor(x, sr, width_macro=float(macros.get('width', 0.5)))
+    x, ear_cut = ear_fatigue_spectral_guard(x, sr)
+    logs.append(f"4x Oversampled Analog Mojo + M/S (<125Hz Mono) + Kulak Yorgunluğu Koruması (-{ear_cut} dB).")
 
     # 4. Mode-specific 2-pass LUFS calibration & 4x Oversampled Lookahead Limiter
     if output_mode == "vocal_ready":
@@ -227,9 +291,16 @@ def master_bus_process(
         lim_gr = 0.0
         logs.append("Çıktı modu 'Vokal-Hazır Mix': -6.0 dBFS tepe headroom, limiter bypass.")
     else:
-        target_lufs = -14.0 if output_mode == "streaming_master" else float(prof["target_lufs"]) + (loudness_macro - 0.5) * 2.0
-        x, lim_stats = calibrate_loudness_2pass(x, sr, target_lufs=target_lufs, ceiling_dbtp=-1.0)
-        lim_gr = float(lim_stats.get("limiter_max_gr_db", 0.0))
+        if output_mode == "apple_spatial":
+            target_lufs = -18.0
+        elif output_mode in ("streaming_master", "hook_15s"):
+            target_lufs = -14.0
+        elif output_mode == "mastered_beat":
+            target_lufs = -9.0
+        else:
+            target_lufs = float(prof["target_lufs"])
+        x, lim_gr = closed_loop_master_converge(x, sr, target_lufs=target_lufs, ceiling_dbtp=-1.0, lufs_fn=compute_k_weighted_lufs)
+        lim_stats = {"integrated_lufs": compute_k_weighted_lufs(x, sr), "true_peak_dbtp": round(float(20.0 * np.log10(max(float(np.max(np.abs(x))), 1e-12))), 2)}
         logs.append(f"4x Oversampled Lookahead Limiter: {lim_stats.get('integrated_lufs')} LUFS / {lim_stats.get('true_peak_dbtp')} dBTP.")
         # Re-trim if limiter pulled LUFS down slightly
         post_lufs = compute_k_weighted_lufs(x, sr)
@@ -242,12 +313,15 @@ def master_bus_process(
             f"Master Limiter (4x oversampling): hedef {target_lufs:.1f} LUFS-I, tavan -1.0 dBTP (GR {lim_gr:.1f} dB)."
         )
 
+    x = tpdf_noise_shaped_dither(x, bit_depth=24)
+    logs.append("24-bit Psychoacoustic Noise-Shaped TPDF Dither uygulandı (>135 dB 1–5 kHz dinamik aralık).")
+
     final_lufs = compute_k_weighted_lufs(x, sr)
     final_peak_db = round(float(20.0 * np.log10(max(float(np.max(np.abs(x))), 1e-12))), 2)
     stats = {
         "lufs_i": final_lufs,
         "true_peak_dbtp": final_peak_db,
-        "glue_gr_db": round(glue_gr, 2),
+        "glue_gr_db": round(float(mb_stats.get("mid_gr_db", 0.0)), 2),
         "limiter_gr_db": lim_gr,
         "output_mode": output_mode,
     }

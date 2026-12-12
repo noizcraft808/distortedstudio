@@ -75,7 +75,31 @@ from .arrangement_engine import (
     generate_key_aware_midi_suggestions,
 )
 
+from .ultra_engine import (
+    polyphase_oversample_8x,
+    hybrid_phase_crossover,
+    transformer_slew_hysteresis,
+    velvet_micro_diffusion,
+    transient_sustain_split_process,
+    elliptical_ms_tilt_sculpt,
+    fletcher_munson_contour,
+    tpdf_noise_shaped_dither,
+    sub_harmonic_phase_lock,
+    vocal_air_pocket_carve,
+)
+
 __all__ = [
+    "polyphase_oversample_8x",
+    "hybrid_phase_crossover",
+    "transformer_slew_hysteresis",
+    "velvet_micro_diffusion",
+    "transient_sustain_split_process",
+    "elliptical_ms_tilt_sculpt",
+    "fletcher_munson_contour",
+    "tpdf_noise_shaped_dither",
+    "sub_harmonic_phase_lock",
+    "vocal_air_pocket_carve",
+
     "AudioStem",
     "load_audio_64bit",
     "save_wav",
@@ -144,3 +168,28 @@ __all__ = [
     "find_frequency_and_shape_gaps",
     "generate_key_aware_midi_suggestions",
 ]
+
+from .ultra_engine import (
+    fast_fft_convolve_stereo,
+    match_reference_spectrum_and_dynamics,
+    rebalance_stereo_master,
+    suppress_spectral_resonances,
+    dynamic_sub_and_vocal_pocket,
+    parallel_drum_glue,
+    dynamic_mud_and_air,
+    cognitive_auditory_eq,
+    spectral_stem_unmasking,
+    spectral_transient_sculptor,
+    pro_clip_and_limit,
+    micro_depth_stage,
+    sub_sample_phase_lock,
+    perceptual_stem_balancer,
+    oversampled_analog_mojo,
+    ms_sculpt_and_bass_anchor,
+    ear_fatigue_spectral_guard,
+    closed_loop_master_converge,
+    visceral_sub_and_punch,
+    crystal_clarity_exciter,
+    binaural_hrtf_render_audio,
+    apple_spatial_binaural_stage,
+)

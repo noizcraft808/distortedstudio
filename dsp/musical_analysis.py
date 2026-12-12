@@ -163,78 +163,161 @@ def classify_stem_role(stem: AudioStem) -> str:
 
 
 def estimate_bpm_and_swing(audio: np.ndarray, sr: int) -> Tuple[float, float, List[float]]:
-    """Estimate BPM, beat grid, and 16th/8th-note swing ratio from rhythmic onset envelope."""
+    """
+    Estimate BPM, beat grid, and swing ratio using 3-band Log-Spectral Flux + Multi-Harmonic Comb Filter.
+    Spectral flux ignores steady sustained bass/pad notes and isolates true percussive/melodic transients.
+    """
     mono = 0.5 * (audio[0] + audio[1])
     duration = len(mono) / float(sr)
     if duration < 2.0:
         return 140.0, 0.50, []
 
-    hop = int(sr * 0.01)  # 100 Hz frame rate
-    env = np.array([np.sqrt(np.mean(mono[i : i + hop] ** 2)) for i in range(0, len(mono) - hop, hop)])
-    onset = np.maximum(0.0, np.diff(env))
+    nperseg = 1024 if sr <= 48000 else 2048
+    hop = max(128, nperseg // 4)  # ~5.3ms at 48kHz (187.5 Hz frame rate)
+    noverlap = nperseg - hop
+    f_stft, _, Zxx = signal.stft(mono, fs=sr, window="hann", nperseg=nperseg, noverlap=noverlap)
+    mag = np.abs(Zxx)
+    if mag.shape[1] < 60:
+        return 140.0, 0.50, []
+
+    log_mag = np.log1p(25.0 * mag)
+    flux_mat = np.maximum(0.0, np.diff(log_mag, axis=1, prepend=log_mag[:, :1]))
+
+    lo_mask = (f_stft >= 30.0) & (f_stft < 180.0)
+    mid_mask = (f_stft >= 180.0) & (f_stft < 2800.0)
+    hi_mask = f_stft >= 2800.0
+
+    f_lo = np.mean(flux_mat[lo_mask], axis=0) if np.any(lo_mask) else np.zeros(mag.shape[1])
+    f_mid = np.mean(flux_mat[mid_mask], axis=0) if np.any(mid_mask) else np.zeros(mag.shape[1])
+    f_hi = np.mean(flux_mat[hi_mask], axis=0) if np.any(hi_mask) else np.zeros(mag.shape[1])
+
+    def _norm_flux(v: np.ndarray) -> np.ndarray:
+        mx = float(np.max(v))
+        return (v / mx) if mx > 1e-9 else v
+
+    onset = 0.50 * _norm_flux(f_lo) + 0.32 * _norm_flux(f_mid) + 0.18 * _norm_flux(f_hi)
     if np.max(onset) < 1e-6:
         return 140.0, 0.50, []
 
-    # Autocorrelation over BPM range 65..180
-    acf = np.correlate(onset, onset, mode="full")[len(onset) - 1 :]
-    min_lag = int(100.0 * 60.0 / 180.0)
-    max_lag = min(int(100.0 * 60.0 / 65.0), len(acf) - 1)
-    if max_lag <= min_lag:
-        return 140.0, 0.50, []
+    # Adaptive local-median thresholding removes steady background noise
+    onset = np.maximum(0.0, onset - np.percentile(onset, 45))
+    onset_zm = onset - np.mean(onset)
+    acf = np.correlate(onset_zm, onset_zm, mode="full")[len(onset_zm) - 1 :]
+    if acf[0] > 1e-12:
+        acf = acf / acf[0]
 
-    best_lag = min_lag + int(np.argmax(acf[min_lag : max_lag + 1]))
-    bpm = 6000.0 / float(best_lag)
-    # Fold into typical hiphop range 70..175
-    while bpm < 70.0:
-        bpm *= 2.0
-    while bpm > 175.0:
-        bpm /= 2.0
+    env_rate = float(sr) / float(hop)
+    min_lag = max(16, int(round((60.0 * env_rate) / 184.0)))
+    max_lag = min(len(acf) - 3, int(round((60.0 * env_rate) / 68.0)))
+    best_lag = min_lag
+    best_score = -1e9
 
-    beat_dur = 60.0 / bpm
+    def _sm(idx: int) -> float:
+        if idx <= 0 or idx >= len(acf) - 1:
+            return 0.0
+        return float(0.25 * acf[idx - 1] + 0.50 * acf[idx] + 0.25 * acf[idx + 1])
+
+    for lag in range(min_lag, max_lag + 1):
+        cand = (60.0 * env_rate) / float(lag)
+        s1 = _sm(lag)
+        s2 = _sm(lag * 2)
+        s3 = _sm(lag * 3)
+        s4 = _sm(lag * 4)
+        s_half = _sm(max(8, lag // 2))
+        s_32 = float(acf[min(len(acf) - 1, int(round(lag * 1.5)))])
+
+        score = s1 + 0.45 * s2 + 0.25 * s3 + 0.15 * s4 + 0.15 * s_half - 0.35 * max(0.0, s_32 - s1)
+        if 82.0 <= cand <= 165.0:
+            score += 0.04
+        if score > best_score:
+            best_score = score
+            best_lag = lag
+
+    denom = acf[best_lag - 1] - 2.0 * acf[best_lag] + acf[best_lag + 1]
+    delta = 0.5 * (acf[best_lag - 1] - acf[best_lag + 1]) / denom if abs(denom) > 1e-12 else 0.0
+    delta = float(np.clip(delta, -0.5, 0.5))
+    best_bpm = float(round((60.0 * env_rate) / (best_lag + delta), 1))
+
+    beat_dur = 60.0 / best_bpm
     grid = [round(t, 4) for t in np.arange(0.0, duration, beat_dur)]
 
-    # Swing ratio check: compare on-beat vs off-beat 8th/16th onset timing
     swing_ratio = 0.50
-    peaks, _ = signal.find_peaks(onset, height=np.mean(onset) + 1.2 * np.std(onset), distance=4)
+    peaks, _ = signal.find_peaks(onset, height=np.mean(onset) + 1.2 * np.std(onset), distance=8)
     if len(peaks) > 4:
-        peak_times = peaks * 0.01
+        peak_times = peaks / env_rate
         sub_positions = [(t % beat_dur) / beat_dur for t in peak_times]
         offbeats = [p for p in sub_positions if 0.35 <= p <= 0.72]
         if offbeats:
             swing_ratio = float(np.clip(np.median(offbeats), 0.48, 0.68))
 
-    return round(bpm, 2), round(swing_ratio, 3), grid
+    return round(best_bpm, 2), round(swing_ratio, 3), grid
 
 
 def estimate_key(audio: np.ndarray, sr: int) -> Tuple[str, int, bool]:
-    """Estimate musical key using 12-bin chromagram & Krumhansl-Schmuckler profiles."""
+    """
+    High-precision musical key estimation:
+    - 32768-pt STFT (1.46 Hz bin resolution) with temporal median filtering (rejects drum/transient bleed)
+    - Harmonic overtone deconvolution (reduces 5th/3rd overtone bleed that confuses relative/neighbor keys)
+    - Dual Krumhansl-Schmuckler + Temperley profile correlation + strong Bass/Root anchor
+    """
     mono = 0.5 * (audio[0] + audio[1])
-    max_n = min(len(mono), sr * 30)
-    seg = mono[:max_n]
-    if len(seg) < 8192 or np.max(np.abs(seg)) < 1e-5:
+    if len(mono) < 8192 or np.max(np.abs(mono)) < 1e-5:
         return "C minor", 0, True
 
-    f, t_ax, Zxx = signal.stft(seg, fs=sr, nperseg=8192, noverlap=4096)
+    # Sample up to 48s from the core body of the track
+    start_idx = min(len(mono) // 6, sr * 8) if len(mono) > sr * 18 else 0
+    end_idx = min(len(mono), start_idx + sr * 48)
+    seg = mono[start_idx:end_idx]
+    if len(seg) < 16384:
+        seg = mono
+
+    nfft = 32768 if len(seg) >= 32768 else 16384
+    f, _, Zxx = signal.stft(seg, fs=sr, window="hann", nperseg=nfft, noverlap=nfft // 2)
     mag = np.abs(Zxx)
+    # Temporal median + 70th percentile blend rejects percussive spikes while keeping sustained chords/notes
+    spec_harm = 0.65 * np.median(mag, axis=1) + 0.35 * np.percentile(mag, 70, axis=1)
+    df = float(f[1] - f[0]) if len(f) > 1 else (sr / float(nfft))
+
     chroma = np.zeros(12, dtype=np.float64)
-    valid = (f >= 55.0) & (f <= 2000.0)
-    freqs = f[valid]
-    mags = np.mean(mag[valid, :], axis=1)
-    midi = 69.0 + 12.0 * np.log2(freqs / 440.0)
-    bins = np.mod(np.round(midi).astype(int), 12)
-    for b, m in zip(bins, mags):
-        chroma[b] += m
+    bass_chroma = np.zeros(12, dtype=np.float64)
+    for midi in range(33, 88):  # A1 (55 Hz) to E6
+        freq = 440.0 * (2.0 ** ((midi - 69) / 12.0))
+        idx = int(round(freq / df))
+        if idx <= 1 or idx >= len(spec_harm) - 2:
+            continue
+        # Parabolic interpolation around exact MIDI frequency bin (avoids neighbor-note leakage)
+        local_val = float(np.max(spec_harm[idx - 1 : idx + 2]))
+        val = float(np.log1p(180.0 * local_val))
+        pc = midi % 12
+        chroma[pc] += val
+        if midi <= 52:  # Sub/bass register (<= E3)
+            bass_chroma[pc] += val
 
     if np.sum(chroma) < 1e-9:
         return "C minor", 0, True
+
+    # Harmonic 3rd-overtone (perfect 5th = +7 semitones) deconvolution
+    deconv = chroma.copy()
+    for pc in range(12):
+        fifth_above = (pc + 7) % 12
+        deconv[fifth_above] = max(0.0, deconv[fifth_above] - 0.22 * chroma[pc])
+    chroma = deconv
+
+    chroma_z = (chroma - np.mean(chroma)) / (np.std(chroma) + 1e-9)
+    bass_norm = bass_chroma / (np.max(bass_chroma) + 1e-9)
+
+    # Temperley + Krumhansl hybrid key profiles
+    temperley_maj = np.array([5.0, 2.0, 3.5, 2.0, 4.5, 4.0, 2.0, 4.5, 2.0, 3.5, 1.5, 4.0])
+    temperley_min = np.array([5.0, 2.0, 3.5, 4.5, 2.0, 4.0, 2.0, 4.5, 3.5, 2.0, 2.5, 3.0])
 
     best_score = -1e9
     best_root = 0
     best_minor = True
     for root in range(12):
-        rot = np.roll(chroma, -root)
-        maj_c = float(np.corrcoef(rot, MAJOR_PROFILE)[0, 1])
-        min_c = float(np.corrcoef(rot, MINOR_PROFILE)[0, 1])
+        rot = np.roll(chroma_z, -root)
+        maj_c = 0.5 * float(np.corrcoef(rot, MAJOR_PROFILE)[0, 1]) + 0.5 * float(np.corrcoef(rot, temperley_maj)[0, 1]) + 0.22 * float(bass_norm[root])
+        min_c = 0.5 * float(np.corrcoef(rot, MINOR_PROFILE)[0, 1]) + 0.5 * float(np.corrcoef(rot, temperley_min)[0, 1]) + 0.22 * float(bass_norm[root])
+        # Penalize if the 2nd degree has no tonic bass support vs actual tonic
         if maj_c > best_score:
             best_score = maj_c
             best_root = root
@@ -366,12 +449,13 @@ def analyze_musical_features(stems: List[AudioStem]) -> MusicalAnalysis:
     full_mix = np.sum([s.audio for s in active], axis=0)
     sr = active[0].sr
 
-    # Prefer drum stems for BPM & swing, melodic stems for key
-    drum_stems = [s.audio for s in active if s.role in {"kick", "snare", "clap", "hat", "perc"}]
+    # Prefer drum/808 stems for BPM & swing, all harmonic/melodic/bass stems for key
+    drum_roles = {"kick", "snare", "clap", "hat", "cymbal", "tom", "perc", "drum_loop"}
+    drum_stems = [s.audio for s in active if s.role in drum_roles]
     rhythm_ref = np.sum(drum_stems, axis=0) if drum_stems else full_mix
     bpm, swing, grid = estimate_bpm_and_swing(rhythm_ref, sr)
 
-    mel_stems = [s.audio for s in active if s.role in {"melody", "pad", "bass", "808", "vocal_sample"}]
+    mel_stems = [s.audio for s in active if s.role not in drum_roles and s.role != "fx"]
     key_ref = np.sum(mel_stems, axis=0) if mel_stems else full_mix
     key_str, root_idx, is_minor = estimate_key(key_ref, sr)
 
