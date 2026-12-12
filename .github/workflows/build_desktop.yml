@@ -19,6 +19,7 @@ jobs:
       - name: Build Standalone Bundle
         run: |
           pyinstaller --noconfirm --onedir --windowed --name DistortedStudio `
+            --icon "desktop_exe/distorted_studio.ico" `
             --paths "." `
             --paths "mobile_pydroid" `
             --hidden-import pydroid_app `
@@ -50,6 +51,7 @@ jobs:
       - name: Build macOS App
         run: |
           pyinstaller --noconfirm --onefile --windowed --name DistortedStudio \
+            --icon desktop_exe/distorted_studio_icon.png \
             --paths "." \
             --paths "mobile_pydroid" \
             --hidden-import pydroid_app \

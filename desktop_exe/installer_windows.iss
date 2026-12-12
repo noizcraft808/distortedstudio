@@ -1,7 +1,7 @@
 ; Distorted Studio - Inno Setup Kurulum Sihirbazi Betigi
 [Setup]
 AppName=Distorted Studio
-AppVersion=2.0.0
+AppVersion=4.0.1
 AppPublisher=Distorted Studio
 DefaultDirName={autopf}\Distorted Studio
 DefaultGroupName=Distorted Studio
@@ -11,6 +11,7 @@ Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
 PrivilegesRequired=lowest
+SetupIconFile=distorted_studio.ico
 
 [Languages]
 Name: "turkish"; MessagesFile: "compiler:Languages\Turkish.isl"
