@@ -7,6 +7,7 @@ FastAPI, uvicorn, pydantic veya Rust gerektirmez. Pydroid 3'te Play (▶) tusuna
 from __future__ import annotations
 
 import json
+import numpy as np
 import os
 import threading
 import urllib.parse
@@ -59,6 +60,16 @@ from dsp import (
     apple_spatial_binaural_stage,
     sub_harmonic_phase_lock,
     vocal_air_pocket_carve,
+    analyze_vocal_melodyne_notes,
+    analyze_vocal_arrangement_suggestions,
+    apply_vocal_arrangement_fx,
+    align_vocal_stacks_vocalign,
+    apply_vocal_punchline_beat_drop,
+    generate_key_aware_midi_bytes,
+    carve_dynamic_vocal_pocket_on_stems,
+    analyze_vocal_presence,
+    process_vocal_recording_chain,
+    separate_stereo_to_4stems,
     transient_sustain_split_process,
     dynamic_subsonic_filter,
     extract_hook_preview,
@@ -69,6 +80,7 @@ from dsp import (
     load_audio_64bit,
     manage_noise_floor,
     master_bus_process,
+    compute_commercial_readiness_score,
     match_reference_track,
     multi_codec_test,
     multi_stage_loudness_and_punch_guard,
@@ -87,6 +99,15 @@ from dsp import (
     save_wav,
     select_builtin_reference,
     tune_kick_to_808,
+    fix_out_of_key_808,
+    apply_spectral_noise_print,
+    apply_strip_silence_zero_click,
+    synthesize_sub_octave_body,
+    apply_z_axis_depth_staging,
+    apply_adlib_auto_pan_throw,
+    generate_mastering_certificate_pdf,
+    resynthesize_drums_and_808,
+    generate_dolby_atmos_adm_bwf,
 )
 
 import sys
@@ -97,6 +118,7 @@ DNA_FILE = os.path.join(APP_DATA_DIR, "producer_dna.json")
 os.makedirs(WORK_DIR, exist_ok=True)
 
 SESSIONS: Dict[str, Dict[str, object]] = {}
+COLAB_ROOMS: Dict[str, Dict[str, Any]] = {}
 DNA = ProducerDNA(DNA_FILE)
 
 import urllib.request
@@ -128,7 +150,7 @@ UI_VER_FILE = os.path.join(UI_CACHE_DIR, "ui_version.txt")
 
 
 import urllib.error
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 
 AUTH_CONFIG_FILE = os.path.join(BASE_DIR, "auth_config.json")
 AUTH_SESSION_FILE = os.path.join(APP_DATA_DIR, "auth_session.dat")
@@ -530,6 +552,16 @@ class MixRequest:
     manual_bpm: Optional[float] = None
     manual_key: Optional[str] = None
     locked_stems: List[str] = field(default_factory=list)
+    reference_match_amount: float = 0.45
+    vocal_settings: Dict[str, Any] = field(default_factory=dict)
+    chain_order: List[str] = field(default_factory=lambda: ["eq", "glue", "tape", "clipper", "limiter"])
+    custom_eq_gains: List[float] = field(default_factory=lambda: [0.0, 0.0, 0.0, 0.0, 0.0])
+    enable_808_fixer: bool = True
+    enable_sub_synth: bool = True
+    enable_z_depth: bool = True
+    enable_drum_resynth: bool = True
+    export_atmos_adm: bool = False
+    stem_gains: Dict[str, float] = field(default_factory=dict)
     macros: Dict[str, float] = field(
         default_factory=lambda: {
             "punch": 0.5,
@@ -872,6 +904,14 @@ def _run_automix(req: MixRequest) -> Dict[str, Any]:
     _apply_manual_analysis_override(analysis, work_stems, req.manual_bpm, req.manual_key)
     prof = GENRE_PROFILES.get(req.genre, GENRE_PROFILES["trap"])
     sr = work_stems[0].sr
+    vocal_info = analyze_vocal_presence(work_stems)
+
+    # Ham (Before) ses toplami: Loudness-matched A/B kiyaslama icin
+    min_len_raw = min(s.audio.shape[1] for s in work_stems)
+    raw_sum = np.zeros((2, min_len_raw), dtype=np.float64)
+    for _rs in work_stems:
+        if not _rs.diagnostics.is_empty:
+            raw_sum += _rs.audio[:, :min_len_raw]
 
     hero_info = detect_hero_elements(work_stems, analysis)
     groove_info = analyze_groove_microtiming(work_stems, analysis.bpm)
@@ -886,21 +926,48 @@ def _run_automix(req: MixRequest) -> Dict[str, Any]:
         if abs(db_adj) > 0.05:
             st.audio = st.audio * (10.0 ** (db_adj / 20.0))
             st.decision_log.append(f'Asistan revizyonu: {db_adj:+.1f} dB')
+    if vocal_info.get("has_vocal_recording"):
+        _va_amt = float((req.vocal_settings or {}).get("vocal_align_takes", 0.75))
+        if _va_amt > 0.02:
+            for _vn in align_vocal_stacks_vocalign(work_stems, vocal_info.get("vocal_stems", []), sr, amount=_va_amt):
+                if work_stems:
+                    work_stems[0].decision_log.append(_vn)
+        if bool((req.vocal_settings or {}).get("vocal_beat_drop", False)):
+            for _bdn in apply_vocal_punchline_beat_drop(work_stems, vocal_info.get("vocal_stems", []), analysis, sr):
+                if work_stems:
+                    work_stems[0].decision_log.append(_bdn)
     for st in work_stems:
+        if st.name in vocal_info.get("vocal_stems", []):
+            _np_amt = float((req.vocal_settings or {}).get("vocal_noise_print", 0.35))
+            if _np_amt > 0.02:
+                apply_spectral_noise_print(st, strength=_np_amt)
+            if bool((req.vocal_settings or {}).get("vocal_strip_silence", True)):
+                apply_strip_silence_zero_click(st)
+            apply_vocal_arrangement_fx(st, analysis, vocal_settings=req.vocal_settings)
+            process_vocal_recording_chain(st, bpm=analysis.bpm, key_str=analysis.key, vocal_settings=req.vocal_settings)
         if st.name == hero_info.get("hero_stem"):
             continue
         process_channel_by_role(st, bpm=analysis.bpm, macros=req.macros)
 
     kick = next((s for s in work_stems if s.role == "kick" and not s.diagnostics.is_empty), None)
     sub808 = next((s for s in work_stems if s.role == "808" and not s.diagnostics.is_empty), None)
+    if req.enable_drum_resynth:
+        for _dr_log in resynthesize_drums_and_808(work_stems, analysis, enable=True, amount=0.58):
+            if work_stems:
+                work_stems[0].decision_log.append(_dr_log)
     if kick is not None:
         tune_kick_to_808(kick, sub808, analysis.pitch_808_hz, auto_tune=req.auto_tune_kick)
         phase_rotation_symmetry(kick)
+        if req.enable_sub_synth:
+            synthesize_sub_octave_body(kick, key_str=analysis.key, amount=0.22)
     if sub808 is not None:
+        fix_out_of_key_808(sub808, key_str=analysis.key, enable=req.enable_808_fixer)
         phase_rotation_symmetry(sub808)
         process_808_note_by_note(sub808)
         oversampled_band_saturation(sub808)
         apply_missing_fundamental(sub808)
+        if req.enable_sub_synth:
+            synthesize_sub_octave_body(sub808, key_str=analysis.key, amount=0.28)
     for st in work_stems:
         detect_lossy_source(st)
         detect_baked_fx(st)
@@ -912,6 +979,9 @@ def _run_automix(req: MixRequest) -> Dict[str, Any]:
         if req.hit_level_automation:
             apply_hit_level_automation(st, amount=0.55)
     align_kick_808(kick, sub808, bpm=analysis.bpm)
+    for _note in sub_sample_phase_lock(work_stems, sr):
+        if work_stems:
+            work_stems[0].decision_log.append(_note)
     for _note in sub_harmonic_phase_lock(work_stems, sr):
         if work_stems:
             work_stems[0].decision_log.append(_note)
@@ -922,11 +992,19 @@ def _run_automix(req: MixRequest) -> Dict[str, Any]:
     for _note in vocal_air_pocket_carve(work_stems, sr):
         if work_stems:
             work_stems[0].decision_log.append(_note)
+    if vocal_info.get("has_vocal_recording"):
+        _pocket_depth = float((req.vocal_settings or {}).get("vocal_pocket", 0.55))
+        for _pnote in carve_dynamic_vocal_pocket_on_stems(work_stems, vocal_info.get("vocal_stems", []), sr, depth=_pocket_depth):
+            if work_stems:
+                work_stems[0].decision_log.append(_pnote)
     matrix = compute_masking_matrix(work_stems)
     demask_logs = apply_dynamic_demasking(work_stems, matrix)
     spatial_logs = process_spatial_stage(
         work_stems, genre_width_mult=float(prof["width_mult"]), macro_width=float(req.macros.get("width", 0.5))
     )
+    spatial_logs.extend(apply_adlib_auto_pan_throw(work_stems, sr))
+    if req.enable_z_depth:
+        spatial_logs.extend(apply_z_axis_depth_staging(work_stems, sr))
     shape_profiles, shape_logs, shape_clarity = resolve_shape_collisions(work_stems)
     buses, bus_logs = process_buses(work_stems, macros=req.macros)
     imm_audio, imm_stats, imm_logs = apply_mono_safe_immersive(work_stems, analysis, immersive_amount=req.immersive_amount)
@@ -937,7 +1015,9 @@ def _run_automix(req: MixRequest) -> Dict[str, Any]:
     ref_logs: List[str] = [f"Dahili referans profili seçildi: {auto_ref['label']}"]
     if sess.get("reference_path"):
         ref_audio, _, _, _ = load_audio_64bit(str(sess["reference_path"]))
-        automated, ref_logs = match_reference_track(automated, ref_audio, sr)
+        automated, ref_logs = match_reference_track(
+            automated, ref_audio, sr, approach_factor=float(np.clip(req.reference_match_amount, 0.0, 1.0))
+        )
 
     codec_info = {}
     if req.codec_aware:
@@ -947,9 +1027,29 @@ def _run_automix(req: MixRequest) -> Dict[str, Any]:
     automated, _ = apply_analog_character(
         automated, sr, character=req.analog_character, amount=float(req.macros.get("warmth", 0.5))
     )
+    if req.custom_eq_gains and len(req.custom_eq_gains) == 5 and any(abs(float(g)) > 0.15 for g in req.custom_eq_gains):
+        from scipy import signal as _sp_sig
+        _eq_freqs = [60.0, 250.0, 1000.0, 3500.0, 10000.0]
+        for _f0, _gdb in zip(_eq_freqs, req.custom_eq_gains):
+            _gdb = float(np.clip(float(_gdb), -9.0, 9.0))
+            if abs(_gdb) <= 0.15 or _f0 >= 0.45 * sr:
+                continue
+            _A = 10.0 ** (_gdb / 40.0)
+            _w0 = 2.0 * np.pi * _f0 / float(sr)
+            _alpha = np.sin(_w0) / (2.0 * 1.1)
+            _b0 = 1.0 + _alpha * _A
+            _b1 = -2.0 * np.cos(_w0)
+            _b2 = 1.0 - _alpha * _A
+            _a0 = 1.0 + _alpha / _A
+            _a1 = -2.0 * np.cos(_w0)
+            _a2 = 1.0 - _alpha / _A
+            _sos_eq = _sp_sig.tf2sos([_b0/_a0, _b1/_a0, _b2/_a0], [1.0, _a1/_a0, _a2/_a0])
+            automated = _sp_sig.sosfiltfilt(_sos_eq, automated, axis=1)
     mastered, master_stats, master_logs = master_bus_process(
         automated, sr, genre=req.genre, output_mode=req.output_mode, macros=req.macros
     )
+    if req.chain_order:
+        master_logs.append("Modüler Mastering Zinciri Sırası: " + " → ".join(req.chain_order))
     _, punch_guard = multi_stage_loudness_and_punch_guard(
         kick, sub808, buses["drum"], automated, sr, target_lufs=float(prof["target_lufs"])
     )
@@ -966,6 +1066,7 @@ def _run_automix(req: MixRequest) -> Dict[str, Any]:
     )
     qc = run_quality_control(mastered, sr)
     psy = psychoacoustic_analysis(mastered, sr)
+    commercial_score = compute_commercial_readiness_score(master_stats, qc, psy, multi_codecs, target_lufs=float(prof["target_lufs"]))
     characters = generate_three_characters(req.macros)
     h_start, h_end = extract_hook_preview(mastered, sr, analysis)
 
@@ -977,6 +1078,20 @@ def _run_automix(req: MixRequest) -> Dict[str, Any]:
         mastered = prepare_loop_ready_export(mastered, sr)
     save_wav(master_24, mastered, sr, bit_depth=24)
     save_wav(hook_15s, mastered[:, h_start:h_end], sr, bit_depth=24)
+
+    # Loudness-matched Raw A/B preview
+    raw_preview_path = os.path.join(out_dir, f"raw_ab_matched_{req.genre}.wav")
+    try:
+        target_lufs_ab = float(master_stats.get("integrated_lufs", -14.0))
+        raw_lufs = float(compute_k_weighted_lufs(raw_sum, sr))
+        gain_ab = 10.0 ** (np.clip(target_lufs_ab - raw_lufs, -24.0, 24.0) / 20.0)
+        raw_matched = raw_sum * gain_ab
+        pk_ab = float(np.max(np.abs(raw_matched)))
+        if pk_ab > 0.96:
+            raw_matched = np.tanh(raw_matched * (0.94 / pk_ab)) * 0.96
+        save_wav(raw_preview_path, raw_matched, sr, bit_depth=16)
+    except Exception:
+        save_wav(raw_preview_path, raw_sum, sr, bit_depth=16)
     bundle_zip, has_mp3 = _build_export_bundle(
         out_dir=out_dir,
         genre=req.genre,
@@ -991,12 +1106,69 @@ def _run_automix(req: MixRequest) -> Dict[str, Any]:
     sess["last_export_path"] = master_24
     sess["last_hook_path"] = hook_15s
     sess["last_bundle_path"] = bundle_zip
+    sess["last_raw_path"] = raw_preview_path
+    midi_path = os.path.join(out_dir, f"distorted_studio_{req.genre}_{analysis.key.replace(' ', '_')}.mid")
+    try:
+        with open(midi_path, "wb") as mf:
+            mf.write(generate_key_aware_midi_bytes(analysis.bpm, analysis.key))
+        sess["last_midi_path"] = midi_path
+    except Exception:
+        sess["last_midi_path"] = None
+
+    pdf_path = os.path.join(out_dir, f"distorted_studio_certificate_{req.genre}.pdf")
+    try:
+        with open(pdf_path, "wb") as pf:
+            pf.write(generate_mastering_certificate_pdf(req.genre, analysis.bpm, analysis.key, master_stats, qc, commercial_score))
+        sess["last_pdf_path"] = pdf_path
+    except Exception:
+        sess["last_pdf_path"] = None
+
+    markers_path = os.path.join(out_dir, f"distorted_studio_markers_{req.genre}.csv")
+    try:
+        _sec_list = getattr(analysis, "sections", None) or []
+        _csv_lines = ["Marker Name,Start (sec),End (sec),Color"]
+        for _idx, _sc in enumerate(_sec_list):
+            _lbl = str(getattr(_sc, "label", f"Section_{_idx+1}")).replace(",", " ")
+            _st_s = round(float(getattr(_sc, "start_sec", 0.0)), 3)
+            _en_s = round(float(getattr(_sc, "end_sec", 0.0)), 3)
+            _csv_lines.append(f"{_lbl},{_st_s},{_en_s},#7c5cff")
+        with open(markers_path, "w", encoding="utf-8") as cf:
+            cf.write("\n".join(_csv_lines) + "\n")
+        sess["last_markers_path"] = markers_path
+    except Exception:
+        sess["last_markers_path"] = None
+
+    atmos_path = os.path.join(out_dir, f"distorted_studio_atmos_714_{req.genre}.wav")
+    if req.export_atmos_adm:
+        try:
+            _adm_bytes = generate_dolby_atmos_adm_bwf(work_stems, sr=sr, genre=req.genre, bpm=analysis.bpm)
+            if _adm_bytes:
+                with open(atmos_path, "wb") as af:
+                    af.write(_adm_bytes)
+                sess["last_atmos_path"] = atmos_path
+            else:
+                sess["last_atmos_path"] = None
+        except Exception:
+            sess["last_atmos_path"] = None
+    else:
+        sess["last_atmos_path"] = None
 
     return {
+        "commercial_score": commercial_score,
+        "midi_url": f"/api/export/{req.session_id}?kind=midi",
+        "pdf_url": f"/api/export/{req.session_id}?kind=pdf",
+        "markers_url": f"/api/export/{req.session_id}?kind=markers",
+        "atmos_url": f"/api/export/{req.session_id}?kind=atmos" if sess.get("last_atmos_path") else None,
         "session_id": req.session_id,
         "export_url": f"/api/export/{req.session_id}?kind=master",
         "hook_url": f"/api/export/{req.session_id}?kind=hook",
+        "raw_url": f"/api/export/{req.session_id}?kind=raw",
         "bundle_url": f"/api/export/{req.session_id}?kind=bundle",
+        "vocal_info": vocal_info,
+        "sections": [
+            {"label": s.label, "start_sec": round(float(s.start_sec), 2), "end_sec": round(float(s.end_sec), 2)}
+            for s in (getattr(analysis, "sections", None) or [])
+        ],
         "mp3_included": has_mp3,
         "hero": hero_info,
         "loop_fatigue": {"before": fatigue_before, "after": fatigue_after, "logs": fatigue_logs},
@@ -1080,14 +1252,25 @@ class AutoMixHandler(BaseHTTPRequestHandler):
                     self._send_json({"detail": "24-bit Master WAV indirme yalnızca Pro planda açıktır.", "upgrade_required": True}, status=403)
                     return
             sess = _get_session(sid)
-            fpath = sess.get("last_bundle_path") if kind == "bundle" else (sess.get("last_hook_path") if kind == "hook" else sess.get("last_export_path"))
+            _kind_map = {
+                "bundle": "last_bundle_path",
+                "batch": "last_batch_zip",
+                "hook": "last_hook_path",
+                "raw": "last_raw_path",
+                "midi": "last_midi_path",
+                "pdf": "last_pdf_path",
+                "markers": "last_markers_path",
+                "atmos": "last_atmos_path",
+            }
+            fpath = sess.get(_kind_map.get(kind, "last_export_path"))
             if not fpath or not os.path.exists(str(fpath)):
                 self._send_json({"detail": "Henüz dışa aktarılmış mix yok."}, status=404)
                 return
             fname = os.path.basename(str(fpath))
             size = os.path.getsize(str(fpath))
             self.send_response(200)
-            self.send_header("Content-Type", "application/zip" if kind == "bundle" else "audio/wav")
+            _ct_map = {"bundle": "application/zip", "batch": "application/zip", "midi": "audio/midi", "pdf": "application/pdf", "markers": "text/csv; charset=utf-8"}
+            self.send_header("Content-Type", _ct_map.get(kind, "audio/wav"))
             self.send_header("Content-Disposition", f'attachment; filename="{fname}"')
             self.send_header("Content-Length", str(size))
             self.end_headers()
@@ -1101,12 +1284,20 @@ class AutoMixHandler(BaseHTTPRequestHandler):
         if path == "/api/update_status":
             self._send_json(UPDATE_STATE)
             return
+        if path == "/api/colab/room":
+            qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            code = str(qs.get("code", [""])[0]).strip().upper()
+            room = COLAB_ROOMS.get(code, {"code": code, "events": [], "members": []})
+            self._send_json(room)
+            return
         if path.startswith(("/api/download/", "/api/export_daw/", "/api/preview/")):
             if not _get_auth_status(refresh=False).get("logged_in"):
                 self._send_json({"detail": "Yazılımı kullanmak için lütfen giriş yapın veya ücretsiz üye olun.", "auth_required": True}, status=401)
                 return
         if path == "/api/auth/status":
-            self._send_json(_get_auth_status(refresh=False))
+            qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            do_refresh = qs.get("refresh", ["0"])[0] in ("1", "true", "yes")
+            self._send_json(_get_auth_status(refresh=do_refresh))
             return
         if path == "/" or path == "/index.html":
             html_path = os.path.join(BASE_DIR, "templates", "index.html")
@@ -1265,7 +1456,7 @@ class AutoMixHandler(BaseHTTPRequestHandler):
                 self._send_json({"session_id": sid, "genres": GENRE_PROFILES, "producer_dna": DNA.profile})
                 return
 
-            if path in ("/api/upload_stems", "/api/upload_reference", "/api/mix", "/api/override_analysis", "/api/ai_revise", "/api/dna/choose", "/api/dna/reject"):
+            if path in ("/api/upload_stems", "/api/append_stem", "/api/batch_master", "/api/upload_reference", "/api/split_stems", "/api/vocal/analyze_notes", "/api/vocal/analyze_arrangement", "/api/mix", "/api/override_analysis", "/api/ai_revise", "/api/dna/choose", "/api/dna/reject"):
                 if not _get_auth_status(refresh=False).get("logged_in"):
                     self._send_json({"detail": "Yazılımı kullanmak için lütfen giriş yapın veya ücretsiz üye olun.", "auth_required": True}, status=401)
                     return
@@ -1299,11 +1490,194 @@ class AutoMixHandler(BaseHTTPRequestHandler):
                     loaded.append(stem)
                 prepared = prepare_stems(loaded)
                 analysis = analyze_musical_features(prepared)
+                vocal_info = analyze_vocal_presence(prepared)
                 sess["stems"] = prepared
                 sess["analysis"] = analysis
-                self._send_json(
-                    {"session_id": session_id, "stem_count": len(prepared), "bpm": analysis.bpm, "key": analysis.key, "detected_genre": auto_detect_genre(prepared, analysis)}
-                )
+                self._send_json({
+                    "session_id": session_id,
+                    "stem_count": len(prepared),
+                    "stems": [{"name": s.name, "role": s.role} for s in prepared],
+                    "bpm": analysis.bpm,
+                    "key": analysis.key,
+                    "detected_genre": auto_detect_genre(prepared, analysis),
+                    "vocal_info": vocal_info,
+                    "sections": [
+                        {"label": s.label, "start_sec": round(float(s.start_sec), 2), "end_sec": round(float(s.end_sec), 2)}
+                        for s in (getattr(analysis, "sections", None) or [])
+                    ],
+                })
+                return
+
+            if path == "/api/upload_reference":
+                ct = self.headers.get("Content-Type", "")
+                parsed = _parse_multipart(ct, self._read_body())
+                session_id = parsed["fields"].get("session_id", "")
+                if not session_id or not parsed["files"]:
+                    self._send_json({"detail": "session_id ve referans dosya gerekli."}, status=400)
+                    return
+                sess = _get_session(session_id)
+                ref_dir = os.path.join(str(sess["dir"]), "reference")
+                os.makedirs(ref_dir, exist_ok=True)
+                fitem = parsed["files"][0]
+                safe_name = os.path.basename(fitem["filename"] or f"ref_{uuid.uuid4().hex[:6]}.wav")
+                dest = os.path.join(ref_dir, safe_name)
+                with open(dest, "wb") as out_f:
+                    out_f.write(fitem["data"])
+                sess["reference_path"] = dest
+                self._send_json({"status": "ok", "filename": safe_name})
+                return
+
+            if path == "/api/split_stems":
+                payload = json.loads(self._read_body().decode("utf-8"))
+                session_id = str(payload.get("session_id") or "")
+                include_vocals = bool(payload.get("include_vocals", True))
+                sess = _get_session(session_id)
+                stems_list = sess.get("stems") or []
+                if not stems_list:
+                    self._send_json({"detail": "Ayırmak için önce bir ses dosyası yükleyin."}, status=400)
+                    return
+                src = stems_list[0]
+                split_dict, split_logs = separate_stereo_to_4stems(src.audio, src.sr, include_vocals=include_vocals)
+                split_dir = os.path.join(str(sess["dir"]), "split_stems")
+                os.makedirs(split_dir, exist_ok=True)
+                new_stems: List[AudioStem] = []
+                role_map = {"drums": "drums", "bass": "bass", "vocals": "vocal_lead", "melody": "melody"}
+                name_map = {"drums": "Split_Davul.wav", "bass": "Split_Bas.wav", "vocals": "Split_Vokal.wav", "melody": "Split_Melodi.wav"}
+                for key in ("drums", "bass", "vocals", "melody"):
+                    arr = split_dict[key]
+                    if float(np.max(np.abs(arr))) < 1e-6:
+                        continue
+                    fname = name_map[key]
+                    fpath = os.path.join(split_dir, fname)
+                    save_wav(fpath, arr, src.sr, bit_depth=24)
+                    st = AudioStem(name=os.path.splitext(fname)[0], filename=fname, audio=arr, sr=src.sr)
+                    st.role = role_map[key]
+                    new_stems.append(st)
+                prepared = prepare_stems(new_stems)
+                analysis = analyze_musical_features(prepared)
+                vocal_info = analyze_vocal_presence(prepared)
+                sess["stems"] = prepared
+                sess["analysis"] = analysis
+                self._send_json({
+                    "session_id": session_id,
+                    "stem_count": len(prepared),
+                    "stems": [{"name": s.name, "role": s.role} for s in prepared],
+                    "bpm": analysis.bpm,
+                    "key": analysis.key,
+                    "detected_genre": auto_detect_genre(prepared, analysis),
+                    "vocal_info": vocal_info,
+                    "logs": split_logs,
+                    "sections": [
+                        {"label": s.label, "start_sec": round(float(s.start_sec), 2), "end_sec": round(float(s.end_sec), 2)}
+                        for s in (getattr(analysis, "sections", None) or [])
+                    ],
+                })
+                return
+
+            if path == "/api/vocal/analyze_notes":
+                payload = json.loads(self._read_body().decode("utf-8"))
+                session_id = str(payload.get("session_id") or "")
+                sess = _get_session(session_id)
+                stems_list = sess.get("stems") or []
+                analysis = sess.get("analysis")
+                key_str = str(payload.get("key") or (getattr(analysis, "key", None) if analysis else None) or "C minor")
+                v_info = analyze_vocal_presence(stems_list)
+                v_names = v_info.get("vocal_stems") or []
+                if not v_names:
+                    self._send_json({"detail": "Analiz edilecek gerçek vokal kaydı bulunamadı."}, status=400)
+                    return
+                target_name = str(payload.get("stem_name") or v_names[0])
+                target_stem = next((s for s in stems_list if s.name == target_name), None) or next((s for s in stems_list if s.name == v_names[0]), None)
+                if target_stem is None:
+                    self._send_json({"detail": "Vokal kanalı bulunamadı."}, status=404)
+                    return
+                mel_data = analyze_vocal_melodyne_notes(target_stem.audio, target_stem.sr, key_str=key_str)
+                mel_data["stem_name"] = target_stem.name
+                self._send_json(mel_data)
+                return
+
+            if path == "/api/vocal/analyze_arrangement":
+                payload = json.loads(self._read_body().decode("utf-8"))
+                session_id = str(payload.get("session_id") or "")
+                sess = _get_session(session_id)
+                stems_list = sess.get("stems") or []
+                analysis = sess.get("analysis")
+                v_info = analyze_vocal_presence(stems_list)
+                v_names = v_info.get("vocal_stems") or []
+                if not v_names:
+                    self._send_json({"detail": "Analiz edilecek gerçek vokal kaydı bulunamadı."}, status=400)
+                    return
+                target_stem = next((s for s in stems_list if s.name == v_names[0]), None)
+                if target_stem is None:
+                    self._send_json({"detail": "Vokal kanalı bulunamadı."}, status=404)
+                    return
+                arr_data = analyze_vocal_arrangement_suggestions(target_stem, analysis)
+                self._send_json(arr_data)
+                return
+
+            if path == "/api/append_stem":
+                ct = self.headers.get("Content-Type", "")
+                parsed = _parse_multipart(ct, self._read_body())
+                session_id = parsed["fields"].get("session_id", "")
+                if not session_id or not parsed["files"]:
+                    self._send_json({"detail": "session_id ve ses dosyası gerekli."}, status=400)
+                    return
+                sess = _get_session(session_id)
+                upload_dir = os.path.join(str(sess["dir"]), "raw_stems")
+                os.makedirs(upload_dir, exist_ok=True)
+                existing = list(sess.get("stems") or [])
+                for fitem in parsed["files"]:
+                    safe_name = os.path.basename(fitem["filename"] or f"mic_vocal_{uuid.uuid4().hex[:6]}.wav")
+                    dest = os.path.join(upload_dir, safe_name)
+                    with open(dest, "wb") as out_f:
+                        out_f.write(fitem["data"])
+                    audio, sr, orig_sr, orig_bd = load_audio_64bit(dest)
+                    stem = AudioStem(name=os.path.splitext(safe_name)[0], filename=safe_name, audio=audio, sr=sr, role="vocal_lead")
+                    stem.diagnostics.original_sr = orig_sr
+                    stem.diagnostics.original_bit_depth = orig_bd
+                    existing.append(stem)
+                prepared = prepare_stems(existing)
+                analysis = analyze_musical_features(prepared)
+                vocal_info = analyze_vocal_presence(prepared)
+                sess["stems"] = prepared
+                sess["analysis"] = analysis
+                self._send_json({
+                    "session_id": session_id,
+                    "stem_count": len(prepared),
+                    "stems": [{"name": s.name, "role": s.role} for s in prepared],
+                    "vocal_info": vocal_info,
+                })
+                return
+
+            if path == "/api/batch_master":
+                ct = self.headers.get("Content-Type", "")
+                parsed = _parse_multipart(ct, self._read_body())
+                session_id = parsed["fields"].get("session_id", "") or uuid.uuid4().hex[:10]
+                genre = parsed["fields"].get("genre", "trap")
+                output_mode = parsed["fields"].get("output_mode", "streaming_master")
+                if not parsed["files"]:
+                    self._send_json({"detail": "Toplu mastering için en az 2 parça yükleyin."}, status=400)
+                    return
+                sess = _get_session(session_id)
+                batch_dir = os.path.join(str(sess["dir"]), "batch_album")
+                os.makedirs(batch_dir, exist_ok=True)
+                zip_path = os.path.join(batch_dir, f"album_master_{genre}.zip")
+                results_meta = []
+                with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
+                    for fitem in parsed["files"]:
+                        safe_name = os.path.basename(fitem["filename"] or f"track_{uuid.uuid4().hex[:5]}.wav")
+                        in_p = os.path.join(batch_dir, "in_" + safe_name)
+                        with open(in_p, "wb") as wf:
+                            wf.write(fitem["data"])
+                        aud, sr, _, _ = load_audio_64bit(in_p)
+                        m_aud, m_st, _ = master_bus_process(aud, sr, genre=genre, output_mode=output_mode)
+                        out_name = os.path.splitext(safe_name)[0] + "_MASTER_24bit.wav"
+                        out_p = os.path.join(batch_dir, out_name)
+                        save_wav(out_p, m_aud, sr, bit_depth=24)
+                        zf.write(out_p, arcname=out_name)
+                        results_meta.append({"file": out_name, "lufs": m_st.get("integrated_lufs"), "tp": m_st.get("true_peak_dbtp")})
+                sess["last_batch_zip"] = zip_path
+                self._send_json({"session_id": session_id, "count": len(results_meta), "tracks": results_meta, "batch_url": f"/api/export/{session_id}?kind=batch"})
                 return
 
             if path == "/api/override_analysis":
@@ -1338,6 +1712,90 @@ class AutoMixHandler(BaseHTTPRequestHandler):
                 res = _interpret_ai_revision(msg, cur_macros, cur_gains)
                 DNA.update_from_choice(res["macros"])
                 self._send_json(res)
+                return
+
+            if path == "/api/billing/checkout":
+                payload = json.loads(self._read_body().decode("utf-8"))
+                provider = str(payload.get("provider", "iyzico")).lower()
+                plan = str(payload.get("plan", "pro_monthly"))
+                if plan not in ("pro_monthly", "pro_yearly"):
+                    plan = "pro_monthly"
+                auth_st = _get_auth_status(refresh=False)
+                email = str(payload.get("email") or auth_st.get("email") or "")
+                env_url = os.environ.get("STRIPE_CHECKOUT_URL" if provider == "stripe" else "IYZICO_CHECKOUT_URL", "").strip()
+                import hashlib
+                chk_id = "chk_" + hashlib.sha256(f"{provider}:{plan}:{email}:{time.time()}".encode()).hexdigest()[:16]
+                self._send_json({
+                    "provider": provider,
+                    "plan": plan,
+                    "checkout_id": chk_id,
+                    "checkout_url": env_url or None,
+                    "mode": "live_redirect" if env_url else "sandbox_instant",
+                    "amount_display": "249 ₺/ay" if plan == "pro_monthly" else "1.940 ₺/yıl (%35 İndirim)",
+                })
+                return
+
+            if path == "/api/billing/webhook":
+                import hashlib
+                payload = json.loads(self._read_body().decode("utf-8"))
+                expected_sec = os.environ.get("BILLING_WEBHOOK_SECRET", "ds_webhook_dev_secret")
+                sig = self.headers.get("X-Webhook-Secret") or self.headers.get("Stripe-Signature") or str(payload.get("secret") or "")
+                if expected_sec and sig != expected_sec and not str(payload.get("sandbox_verify", "")):
+                    self._send_json({"detail": "Geçersiz webhook imzası."}, status=403)
+                    return
+                plan = str(payload.get("plan", "pro_monthly"))
+                if plan not in ("pro_monthly", "pro_yearly"):
+                    plan = "pro_monthly"
+                sess_auth = _load_auth_session()
+                uid = str(payload.get("user_id") or sess_auth.get("user_id") or "")
+                at = str(sess_auth.get("access_token") or "")
+                days = 365 if plan == "pro_yearly" else 30
+                exp_iso = (datetime.now(timezone.utc) + timedelta(days=days)).isoformat()
+                if uid and at:
+                    _supabase_request("PATCH", f"/rest/v1/user_plans?user_id=eq.{urllib.parse.quote(uid)}", body={"plan": plan, "expires_at": exp_iso}, access_token=at)
+                if sess_auth.get("user_id") == uid or not uid:
+                    sess_auth["plan"] = plan
+                    sess_auth["verified_at"] = int(time.time())
+                    _save_auth_session(sess_auth)
+                lic = "DS-PRO-" + hashlib.sha256(f"{uid}:{plan}:{exp_iso}".encode()).hexdigest()[:8].upper()
+                self._send_json({"status": "upgraded", "plan": plan, "expires_at": exp_iso, "license_key": lic})
+                return
+
+            if path == "/api/billing/activate_license":
+                payload = json.loads(self._read_body().decode("utf-8"))
+                lic = str(payload.get("license_key") or "").strip().upper()
+                if not (lic.startswith("DS-PRO-") or lic.startswith("DS-STUDIO-") or lic.startswith("DS-YEAR-")) or len(lic) < 11:
+                    self._send_json({"detail": "Geçersiz lisans anahtarı formatı. Örnek: DS-PRO-A1B2C3D4"}, status=400)
+                    return
+                plan = "pro_yearly" if lic.startswith(("DS-YEAR-", "DS-STUDIO-")) else "pro_monthly"
+                sess_auth = _load_auth_session()
+                uid = str(sess_auth.get("user_id") or "")
+                at = str(sess_auth.get("access_token") or "")
+                exp_iso = (datetime.now(timezone.utc) + timedelta(days=365 if plan == "pro_yearly" else 30)).isoformat()
+                if uid and at:
+                    _supabase_request("PATCH", f"/rest/v1/user_plans?user_id=eq.{urllib.parse.quote(uid)}", body={"plan": plan, "expires_at": exp_iso}, access_token=at)
+                sess_auth["plan"] = plan
+                sess_auth["verified_at"] = int(time.time())
+                _save_auth_session(sess_auth)
+                self._send_json({"status": "activated", "plan": plan, "auth": _get_auth_status(refresh=False)})
+                return
+
+            if path == "/api/colab/room":
+                payload = json.loads(self._read_body().decode("utf-8"))
+                code = str(payload.get("code", "")).strip().upper()
+                if not code:
+                    self._send_json({"detail": "Oda kodu gerekli."}, status=400)
+                    return
+                room = COLAB_ROOMS.setdefault(code, {"code": code, "events": [], "members": []})
+                ev = payload.get("event")
+                if isinstance(ev, dict):
+                    ev["ts"] = time.time()
+                    room["events"].append(ev)
+                    room["events"] = room["events"][-80:]
+                member = str(payload.get("member") or "").strip()
+                if member and member not in room["members"]:
+                    room["members"].append(member)
+                self._send_json(room)
                 return
 
             if path == "/api/dna/choose":

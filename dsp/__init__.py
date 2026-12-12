@@ -14,6 +14,7 @@ from .automation_master_qc import (
     match_reference_track,
     master_bus_process,
     run_quality_control,
+    compute_commercial_readiness_score,
 )
 from .advanced_intelligence import (
     BUILTIN_REFERENCES,
@@ -192,4 +193,38 @@ from .ultra_engine import (
     crystal_clarity_exciter,
     binaural_hrtf_render_audio,
     apple_spatial_binaural_stage,
+)
+
+from .vocal_engine import (
+    analyze_vocal_melodyne_notes,
+    carve_dynamic_vocal_pocket_on_stems,
+    analyze_vocal_presence,
+    apply_melodyne_and_autotune,
+    is_true_vocal_recording,
+    process_vocal_recording_chain,
+)
+from .stem_separator import separate_stereo_to_4stems
+
+from .vocal_arrangement import (
+    analyze_vocal_arrangement_suggestions,
+    apply_vocal_arrangement_fx,
+    quantize_vocal_to_beat_grid,
+    align_vocal_stacks_vocalign,
+    apply_vocal_punchline_beat_drop,
+    generate_key_aware_midi_bytes,
+)
+
+from .commercial_plus import (
+    fix_out_of_key_808,
+    apply_spectral_noise_print,
+    apply_strip_silence_zero_click,
+    synthesize_sub_octave_body,
+    apply_z_axis_depth_staging,
+    apply_adlib_auto_pan_throw,
+    generate_mastering_certificate_pdf,
+)
+
+from .next_horizon import (
+    resynthesize_drums_and_808,
+    generate_dolby_atmos_adm_bwf,
 )

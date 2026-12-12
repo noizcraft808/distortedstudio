@@ -1,8 +1,8 @@
 {
   "engine_version": "4.0.0",
-  "ui_version": "4.0.1",
+  "ui_version": "4.1.1",
   "manifest_url": "https://raw.githubusercontent.com/noizcraft808/distortedstudio/main/version.json",
   "ui_url": "https://raw.githubusercontent.com/noizcraft808/distortedstudio/main/templates/index.html",
   "installer_url": "https://github.com/noizcraft808/distortedstudio/releases/latest/download/DistortedStudio_Setup.exe",
-  "release_notes": "Distorted Studio v4.0.0 Apex Quantum Core: 8x Kaiser Polyphase Sinc Oversampling, Hybrid Minimum/Zero-Phase Crossover, Transformer Slew Hysteresis, Transient/Sustain Split, Velvet-Noise 3D Diffusion, Fletcher-Munson Contour & Noise-Shaped TPDF Dither."
+  "release_notes": "v4.1.1: Ortak Stüdyo Oturumu (Supabase Realtime Senkronize Transport, Zaman Damgalı Sohbet & WebRTC Talkback)"
 }

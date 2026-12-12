@@ -377,3 +377,54 @@ def run_quality_control(master: np.ndarray, sr: int) -> Dict[str, object]:
         "spatial": spatial,
         "warnings": warnings,
     }
+
+
+def compute_commercial_readiness_score(
+    master_stats: Dict[str, Any],
+    qc: Dict[str, Any],
+    psy: Dict[str, Any],
+    multi_codecs: Dict[str, Any],
+    target_lufs: float = -14.0,
+) -> Dict[str, Any]:
+    """
+    Compute 0-100 Commercial Readiness Score across 5 studio pillars:
+    Sub Balance, Vocal/Mid Clarity, Stereo Phase Health, Dynamic Punch, Codec Resilience.
+    """
+    lufs = float(master_stats.get("integrated_lufs", -14.0))
+    tp = float(master_stats.get("true_peak_dbtp", -1.0))
+    corr = float(qc.get("mono_correlation", 0.85))
+    crest = float(psy.get("crest_factor_db", 8.5))
+    sub_ratio = float(psy.get("sub_energy_ratio", 0.25))
+    mid_ratio = float(psy.get("mid_clarity_ratio", 0.35))
+
+    lufs_err = abs(lufs - target_lufs)
+    s_punch = int(np.clip(98.0 - lufs_err * 6.5 - max(0.0, 5.5 - crest) * 6.0, 45.0, 99.0))
+    s_phase = int(np.clip(50.0 + corr * 50.0, 35.0, 99.0))
+    s_sub = int(np.clip(95.0 - abs(sub_ratio - 0.28) * 140.0, 50.0, 99.0))
+    s_vocal = int(np.clip(95.0 - abs(mid_ratio - 0.36) * 120.0, 52.0, 99.0))
+    s_codec = int(np.clip(98.0 - max(0.0, tp + 0.8) * 18.0, 55.0, 99.0))
+
+    overall = int(round(0.24 * s_punch + 0.22 * s_phase + 0.20 * s_sub + 0.18 * s_vocal + 0.16 * s_codec))
+    grade = "S+" if overall >= 92 else ("A+" if overall >= 86 else ("A" if overall >= 80 else ("B+" if overall >= 72 else "B")))
+
+    notes = []
+    if lufs_err > 1.8:
+        notes.append(f"LUFS hedefinden ({target_lufs:.1f}) {lufs_err:.1f} dB sapma var")
+    if corr < 0.45:
+        notes.append("Stereo genişlik biraz yüksek, mono uyumluluk kontrol edilmeli")
+    if tp > -0.5:
+        notes.append("True Peak -0.8 dBTP altına çekilmeli")
+    summary = "Ticari yayın ve dijital platformlar (Spotify/Apple) için tam hazır." if not notes else ("; ".join(notes) + ".")
+
+    return {
+        "overall_score": overall,
+        "grade": grade,
+        "pillars": {
+            "sub_balance": s_sub,
+            "vocal_clarity": s_vocal,
+            "stereo_phase": s_phase,
+            "dynamic_punch": s_punch,
+            "codec_resilience": s_codec,
+        },
+        "summary": summary,
+    }

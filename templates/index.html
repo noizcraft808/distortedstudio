@@ -265,6 +265,20 @@
 </head>
 <body class="min-h-screen text-slate-100 antialiased selection:bg-[#7c5cff]/30 selection:text-white">
 
+  <!-- Cloud Projects Modal -->
+  <div id="cloudProjModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/80 backdrop-blur-md p-4">
+    <div class="ds-card w-full max-w-lg p-5 space-y-4">
+      <div class="flex items-center justify-between border-b border-white/[0.06] pb-3">
+        <div>
+          <h3 class="text-sm font-bold text-white">Bulut Projeleri (Supabase + Yerel Yedek)</h3>
+          <p class="text-[11px] text-slate-400">Telefon ve masaüstü arasında senkronize kayıtlı projelerin.</p>
+        </div>
+        <button type="button" id="btnCloseCloudModal" class="ds-btn-ghost rounded-lg px-3 py-1.5 text-xs font-semibold">Kapat</button>
+      </div>
+      <div id="cloudProjList" class="max-h-72 overflow-y-auto space-y-2 text-xs"></div>
+    </div>
+  </div>
+
   <!-- Subgenre Selection Pop-Up Modal -->
   <div id="subgenreModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/80 backdrop-blur-md p-4">
     <div class="ds-card w-full max-w-2xl p-5 space-y-4">
@@ -320,24 +334,94 @@
           <span id="mixBundleMeta" class="mono text-[10px] text-emerald-200/80"></span>
         </div>
 
-        <!-- Beat Son Hal Önizleme -->
-        <div class="ds-subcard p-2.5 space-y-1.5">
-          <div class="flex items-center justify-between text-[11px] font-semibold text-slate-300">
-            <span>Beat Son Hal Önizleme (24-bit Master)</span>
-            <span id="previewStatusBadge" class="mono text-[10px] text-cyan-300">Hazır</span>
+        <!-- Beat Son Hal Önizleme: Loudness-Matched A/B + Cihaz Simülasyonu + Waveform + Canlı FFT & Faz -->
+        <div class="ds-subcard p-3 space-y-2.5">
+          <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] font-semibold text-slate-300">
+            <span>Monitör &amp; A/B Kıyaslama (Ses Seviyesi Eşitlenmiş)</span>
+            <div class="flex items-center gap-1.5">
+              <button type="button" id="btnAbRaw" disabled class="rounded-md border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[10px] font-semibold text-slate-400 hover:text-white disabled:opacity-40 transition">A · Ham</button>
+              <button type="button" id="btnAbMaster" class="rounded-md bg-[#7c5cff] px-2.5 py-1 text-[10px] font-bold text-white shadow shadow-[#7c5cff]/40 transition">B · Master</button>
+              <span id="previewStatusBadge" class="mono text-[10px] text-cyan-300 ml-1">Hazır</span>
+            </div>
           </div>
-          <audio id="mixPreviewPlayer" controls class="w-full h-9 rounded"></audio>
+
+          <audio id="mixPreviewPlayer" controls crossorigin="anonymous" class="w-full h-9 rounded"></audio>
+          <audio id="mixRawPlayer" crossorigin="anonymous" class="hidden"></audio>
+
+          <!-- Cihaz & Platform Dinleme Simülasyonu -->
+          <div class="flex flex-wrap items-center gap-1">
+            <span class="mono text-[9px] uppercase tracking-wider text-slate-500 mr-1">Ortam:</span>
+            <button type="button" data-mon="studio" class="mon-btn rounded px-2 py-0.5 text-[10px] font-semibold bg-cyan-500/20 text-cyan-200 border border-cyan-400/40">Stüdyo</button>
+            <button type="button" data-mon="spotify" class="mon-btn rounded px-2 py-0.5 text-[10px] font-medium bg-white/[0.04] text-slate-400 border border-white/10 hover:text-white">Spotify -14</button>
+            <button type="button" data-mon="apple" class="mon-btn rounded px-2 py-0.5 text-[10px] font-medium bg-white/[0.04] text-slate-400 border border-white/10 hover:text-white">Apple -16</button>
+            <button type="button" data-mon="phone" class="mon-btn rounded px-2 py-0.5 text-[10px] font-medium bg-white/[0.04] text-slate-400 border border-white/10 hover:text-white">Telefon</button>
+            <button type="button" data-mon="car" class="mon-btn rounded px-2 py-0.5 text-[10px] font-medium bg-white/[0.04] text-slate-400 border border-white/10 hover:text-white">Araba</button>
+            <button type="button" data-mon="club" class="mon-btn rounded px-2 py-0.5 text-[10px] font-medium bg-white/[0.04] text-slate-400 border border-white/10 hover:text-white">Kulüp</button>
+          </div>
+
+          <!-- Etkileşimli Dalga Formu & Bölüm İşaretçileri -->
+          <div class="space-y-1.5">
+            <canvas id="waveformCanvas" width="640" height="54" class="w-full h-[54px] rounded-lg bg-[#04060a] border border-white/[0.06] cursor-pointer"></canvas>
+            <div id="sectionMarkersBar" class="flex flex-wrap gap-1"></div>
+          </div>
+
+          <!-- Canlı 31-Bant FFT Spektrum, Gonyometre & Stereo Faz Korelasyonu -->
+          <div class="grid grid-cols-1 sm:grid-cols-4 gap-2 items-center">
+            <canvas id="spectrumCanvas" width="420" height="48" class="sm:col-span-2 w-full h-[48px] rounded-lg bg-[#04060a] border border-white/[0.06]"></canvas>
+            <canvas id="goniometerCanvas" width="90" height="48" class="w-full h-[48px] rounded-lg bg-[#04060a] border border-white/[0.06]" title="Lissajous Stereo Faz Gonyometresi"></canvas>
+            <div class="rounded-lg bg-[#04060a] border border-white/[0.06] p-2 space-y-1">
+              <div class="flex items-center justify-between mono text-[9px]">
+                <span class="text-slate-500">FAZ KORELASYON</span>
+                <span id="phaseCorrVal" class="font-bold text-emerald-400">+1.00</span>
+              </div>
+              <div class="relative h-2 w-full rounded-full bg-[#111726] overflow-hidden">
+                <div class="absolute left-1/2 top-0 bottom-0 w-px bg-white/25"></div>
+                <div id="phaseCorrBar" class="h-full bg-emerald-400 transition-all duration-150" style="width: 90%; margin-left: 5%;"></div>
+              </div>
+              <div class="flex justify-between mono text-[8px] text-slate-600"><span>-1</span><span>0</span><span>+1</span></div>
+            </div>
+          </div>
         </div>
 
         <p id="mixDownloadHint" class="text-[11px] text-slate-300 leading-relaxed">
           ZIP paketi; <strong>stems/</strong> klasöründe tüm mixlenmiş stemleri, <strong>24-bit Master WAV</strong>'ı, seçili <strong>MP3</strong>'ü ve <strong>mix_raporu.txt</strong>'yi içerir.
         </p>
+        <!-- Ticari Hazırlık Skoru (0-100) -->
+        <div id="commercialScoreCard" class="hidden ds-subcard border-emerald-500/30 p-3 space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-bold text-white">Ticari Hazırlık Skoru</span>
+            <div class="flex items-center gap-2">
+              <span id="scoreGradeBadge" class="rounded bg-emerald-500/20 border border-emerald-400/40 px-2 py-0.5 mono text-[10px] font-extrabold text-emerald-300">S+</span>
+              <span id="scoreOverallVal" class="mono text-sm font-extrabold text-white">—/100</span>
+            </div>
+          </div>
+          <div id="scorePillarsGrid" class="grid grid-cols-5 gap-1.5 text-center mono text-[9px]"></div>
+          <p id="scoreSummaryTxt" class="text-[10px] text-slate-300"></p>
+        </div>
+
         <div class="flex flex-col gap-2 sm:flex-row">
           <button id="btnDownloadBundleZip" class="flex-1 rounded-lg bg-gradient-to-r from-emerald-500 to-cyan-500 px-3 py-2.5 text-xs font-bold text-slate-950 shadow-lg shadow-emerald-500/20 hover:brightness-110 transition">
             Paketi İndir (.ZIP: Stemler + 24-bit WAV + MP3)
           </button>
           <button id="btnDownloadMasterModal" class="ds-btn-ghost rounded-lg px-3 py-2.5 text-xs font-semibold">
             24-bit WAV
+          </button>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <button id="btnDownloadMidi" type="button" class="ds-btn-ghost rounded-lg px-3 py-2 text-[11px] font-semibold text-cyan-200 border-cyan-400/30 hover:bg-cyan-500/15 transition">
+            808 &amp; Akor MIDI (.mid) İndir
+          </button>
+          <button id="btnExportStoryVideo" type="button" class="ds-btn-ghost rounded-lg px-3 py-2 text-[11px] font-semibold text-rose-200 border-rose-400/30 hover:bg-rose-500/15 transition">
+            9:16 Before/After Story Videosu Üret
+          </button>
+          <button id="btnDownloadPdfCert" type="button" class="ds-btn-ghost rounded-lg px-3 py-2 text-[11px] font-semibold text-emerald-200 border-emerald-400/30 hover:bg-emerald-500/15 transition">
+            PDF Mastering Sertifikası (.pdf)
+          </button>
+          <button id="btnDownloadMarkers" type="button" class="ds-btn-ghost rounded-lg px-3 py-2 text-[11px] font-semibold text-amber-200 border-amber-400/30 hover:bg-amber-500/15 transition">
+            DAW Bölüm Markerları (.csv)
+          </button>
+          <button id="btnDownloadAtmos" type="button" class="hidden sm:col-span-2 ds-btn-ghost rounded-lg px-3 py-2 text-[11px] font-semibold text-sky-200 border-sky-400/35 hover:bg-sky-500/15 transition">
+            Dolby Atmos 7.1.4 ADM BWF (.wav) İndir
           </button>
         </div>
 
@@ -378,20 +462,13 @@
   <header class="sticky top-0 z-30 border-b border-white/[0.08] bg-gradient-to-b from-[#151926]/95 to-[#090c13]/95 backdrop-blur-xl shadow-lg shadow-black/60">
     <div class="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-2.5">
       <div class="flex items-center gap-3">
-        <div class="flex h-9 w-9 items-center justify-center rounded-lg bg-gradient-to-b from-[#8b6eff] to-[#5636e6] text-white shadow-md shadow-[#7c5cff]/40 border border-white/20">
-          <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-            <path d="M4 14v-4"/><path d="M8 17V7"/><path d="M12 20V4"/><path d="M16 17V7"/><path d="M20 14v-4"/>
-          </svg>
+        <div class="flex flex-col leading-[0.95] select-none">
+          <span class="text-[17px] font-extrabold tracking-tight text-white">Distorted</span>
+          <span style="font-family: 'Playfair Display', Georgia, serif; font-style: italic;" class="text-[17px] font-semibold bg-gradient-to-r from-[#c4b5fd] to-[#8b5cf6] bg-clip-text text-transparent">Studio</span>
         </div>
-        <div>
-          <div class="flex items-center gap-2">
-            <h1 class="text-sm font-extrabold tracking-tight text-white">DISTORTED STUDIO</h1>
-            <span class="hidden sm:inline-flex items-center gap-1 rounded border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 mono text-[9px] font-bold uppercase tracking-wider text-emerald-300">
-              <span class="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse"></span>APEX 64-BIT v4.0
-            </span>
-          </div>
-          <p class="text-[10px] mono uppercase tracking-wider text-slate-400">Mastering &amp; Mixing Workstation</p>
-        </div>
+        <span class="hidden sm:inline-flex items-center gap-1 rounded border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 mono text-[9px] font-bold uppercase tracking-wider text-emerald-300">
+          <span class="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse"></span>APEX 64-BIT v4.0
+        </span>
       </div>
 
       <!-- DAW LCD Transport & Stereo Master VU Meter -->
@@ -421,6 +498,10 @@
       </div>
 
       <div class="flex flex-wrap items-center gap-2">
+        <button id="btnOpenColabModal" type="button" class="rounded-lg border border-cyan-400/35 bg-cyan-500/10 px-3 py-1.5 text-[11px] font-semibold text-cyan-200 hover:bg-cyan-500/20 transition flex items-center gap-1.5">
+          <span id="colabHdrDot" class="h-1.5 w-1.5 rounded-full bg-slate-500"></span>
+          <span>Canlı Stüdyo</span>
+        </button>
         <button id="btnUpgradePlan" class="rounded-lg border border-amber-400/35 bg-amber-500/10 px-3 py-1.5 text-[11px] font-semibold text-amber-200 hover:bg-amber-500/20 transition">Ücretsiz • Pro'ya Geç</button>
         <button id="btnAuthAccount" class="ds-btn-ghost rounded-lg px-3 py-1.5 text-[11px] font-medium">Giriş Yap</button>
         <button id="btnUpdateBadge" class="hidden ds-btn-ghost rounded-lg px-2.5 py-1.5 mono text-[10px] font-medium">v4.0</button>
@@ -435,6 +516,7 @@
         <button type="button" data-wiz-tab="1" class="wiz-pill ds-wiz-active rounded-xl px-2 py-2 font-semibold transition">01 · Mod</button>
         <button type="button" data-wiz-tab="2" class="wiz-pill ds-wiz-idle rounded-xl px-2 py-2 font-medium transition">02 · Yükle</button>
         <button type="button" data-wiz-tab="3" class="wiz-pill ds-wiz-idle rounded-xl px-2 py-2 font-medium transition">03 · Konsol</button>
+        <button type="button" id="btnWizVocal" data-wiz-tab="vocal" class="wiz-pill ds-wiz-idle rounded-xl px-2 py-2 font-medium transition opacity-45 cursor-not-allowed" title="Gerçek vokal kaydı yüklendiğinde aktif olur">03b · Vokal 🔒</button>
         <button type="button" data-wiz-tab="4" class="wiz-pill ds-wiz-idle rounded-xl px-2 py-2 font-medium transition">04 · Aranje</button>
         <button type="button" data-wiz-tab="5" class="wiz-pill ds-wiz-idle rounded-xl px-2 py-2 font-medium transition">05 · Master</button>
       </div>
@@ -492,12 +574,40 @@
             <span id="uploadBtnSub" class="mt-0.5 text-[10px] text-slate-400">WAV / FLAC (50MB+ destekli)</span>
             <input id="inputStems" type="file" multiple accept=".wav,.flac,audio/wav,audio/flac" class="hidden" />
           </label>
-          <label class="group flex cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-cyan-400/35 bg-cyan-500/[0.04] p-4 text-center hover:border-cyan-400/70 hover:bg-cyan-500/[0.09] transition">
-            <svg class="h-5 w-5 text-cyan-300 mb-1.5 group-hover:scale-105 transition" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polygon points="10 8 16 12 10 16 10 8"/></svg>
-            <span class="text-xs font-semibold text-cyan-200">+ Referans Beat</span>
-            <span id="refLabel" class="mt-0.5 text-[10px] text-slate-400 truncate max-w-full">Opsiyonel (Yüklenmezse alt-genreden seçilir)</span>
-            <input id="inputRef" type="file" accept=".wav,.flac,.mp3,audio/*" class="hidden" />
-          </label>
+          <div class="flex flex-col gap-2">
+            <label class="group flex flex-1 cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-cyan-400/35 bg-cyan-500/[0.04] p-4 text-center hover:border-cyan-400/70 hover:bg-cyan-500/[0.09] transition">
+              <svg class="h-5 w-5 text-cyan-300 mb-1.5 group-hover:scale-105 transition" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polygon points="10 8 16 12 10 16 10 8"/></svg>
+              <span class="text-xs font-semibold text-cyan-200">+ Referans Parça Eşleştirme</span>
+              <span id="refLabel" class="mt-0.5 text-[10px] text-slate-400 truncate max-w-full">Opsiyonel (Yüklenmezse alt-genreden seçilir)</span>
+              <input id="inputRef" type="file" accept=".wav,.flac,.mp3,audio/*" class="hidden" />
+            </label>
+            <div class="ds-subcard px-3 py-2 flex items-center justify-between gap-3">
+              <span class="text-[10px] font-medium text-slate-400 whitespace-nowrap">Referans Eşleşme</span>
+              <input id="rngRefMatch" type="range" min="0" max="100" value="45" class="ds-slider flex-1" />
+              <span id="lblRefMatch" class="mono text-[10px] font-bold text-cyan-300 w-9 text-right">%45</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tek Dosyadan 4-Stem AI/DSP Ayırıcı -->
+        <div id="splitStemsBar" class="hidden ds-subcard border-violet-500/30 p-3 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div class="text-xs font-bold text-white">Tek Stereo Dosya Algılandı</div>
+            <p class="text-[10px] text-slate-400">İstersen bu dosyayı 64-bit HPSS + Mid/Side motoruyla 4 ayrı steme (Davul, Bas, Vokal, Melodi) ayırıp miksleyebilirsin.</p>
+          </div>
+          <button type="button" id="btnSplitStems" class="rounded-lg bg-gradient-to-r from-[#7c5cff] to-cyan-500 px-3.5 py-2 text-xs font-bold text-white shadow hover:brightness-110 transition">4 Steme Ayır</button>
+        </div>
+
+        <!-- Canlı Mikrofon Kayıt Modülü (Punch-In Vocal Recorder) -->
+        <div class="ds-subcard border-rose-500/30 p-3 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div class="text-xs font-bold text-white flex items-center gap-2">
+              <span>Canlı Mikrofon Vokal Kaydı (Punch-In)</span>
+              <span id="lblMicTimer" class="mono text-[10px] text-rose-300 hidden">00:00</span>
+            </div>
+            <p class="text-[10px] text-slate-400">Doğrudan tarayıcıdan mikrofonla vokal kaydet; otomatik olarak Lead Vokal kanalı eklenir ve Vokal Stüdyosu açılır.</p>
+          </div>
+          <button type="button" id="btnMicRecord" class="rounded-lg border border-rose-400/45 bg-rose-500/15 px-3.5 py-2 text-xs font-bold text-rose-200 hover:bg-rose-500/25 transition">● Kayıt Başlat</button>
         </div>
 
         <!-- Hardware OLED Telemetry Strip -->
@@ -521,6 +631,10 @@
           <button type="button" data-s3tab="s3-deep" class="s3-tab-btn ds-pill-idle rounded-lg px-3 py-1.5 text-xs font-medium transition">3. Derin Analiz &amp; DNA</button>
         </div>
         <div class="flex items-center gap-1.5">
+          <button type="button" id="btnCloudSaveProj" title="Projeyi bulut hesabına kaydet" class="ds-btn-ghost rounded-lg px-2.5 py-1.5 text-[11px] font-semibold text-emerald-300">☁ Buluta Kaydet</button>
+          <button type="button" id="btnCloudLoadProj" title="Buluttan kayıtlı proje yükle" class="ds-btn-ghost rounded-lg px-2.5 py-1.5 text-[11px] font-semibold text-amber-300">☁ Buluttan Aç</button>
+          <button type="button" id="btnSaveDsproj" title="Tüm ayarları .dsproj dosyası olarak kaydet" class="ds-btn-ghost rounded-lg px-2.5 py-1.5 text-[11px] font-semibold text-[#b8a9ff]">.dsproj Kaydet</button>
+          <label title=".dsproj proje dosyası yükle" class="ds-btn-ghost cursor-pointer rounded-lg px-2.5 py-1.5 text-[11px] font-semibold text-cyan-300">.dsproj Yükle<input id="inputLoadDsproj" type="file" accept=".dsproj,.json" class="hidden" /></label>
           <button id="btnUndo" title="Geri Al" class="ds-btn-ghost rounded-lg px-2.5 py-1.5 text-xs disabled:opacity-40">↶</button>
           <button id="btnRedo" title="Yinele" class="ds-btn-ghost rounded-lg px-2.5 py-1.5 text-xs disabled:opacity-40">↷</button>
         </div>
@@ -791,6 +905,260 @@
       </div>
     </div>
 
+    <!-- STEP 3b: Dedicated Vocal Studio (Active only when true vocal recording detected) -->
+    <div id="wizardStepVocal" class="wizard-step hidden space-y-4">
+      <div class="ds-card daw-rack-screws p-5 space-y-5">
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.06] pb-3">
+          <div>
+            <div class="ds-section-label text-rose-300">Özel Vokal Stüdyosu (64-Bit Zincir)</div>
+            <h2 class="text-base font-bold text-white mt-0.5">Lead &amp; Backing Vokal İşleme</h2>
+            <p class="text-[11px] text-slate-400">Gerçek vokal kayıtları vocal loop ve vox efektlerinden otomatik ayrılır; buradaki ayarlar yalnızca gerçek vokal kayıtlarına uygulanır.</p>
+          </div>
+          <span id="vocalStatusPill" class="rounded-full border border-slate-600/40 bg-slate-800/60 px-3 py-1 mono text-[10px] font-bold text-slate-400">Vokal Kaydı Yok</span>
+        </div>
+
+        <div id="vocalLockedNotice" class="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-xs text-amber-200">
+          Şu anda oturumda gerçek bir vokal kaydı algılanmadı. Yüklediğin vocal loop / vox / chop kanalları beat enstrümanı olarak işlenir. Gerçek bir vokal kaydı (ör. <em>Lead_Vocal.wav, Verse_Vokal.wav, Acapella.wav</em>) yüklediğinde bu stüdyo otomatik açılır.
+        </div>
+
+        <div id="vocalControlsWrap" class="space-y-4 opacity-40 pointer-events-none">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div class="ds-subcard p-3 space-y-1.5">
+              <div class="text-[10px] font-bold uppercase tracking-wider text-emerald-300">Algılanan Vokal Kayıtları</div>
+              <div id="vocalDetectedBadges" class="flex flex-wrap gap-1.5 text-[11px] text-slate-300">—</div>
+            </div>
+            <div class="ds-subcard p-3 space-y-1.5">
+              <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Ayrıştırılan Loop / Vox Kanalları</div>
+              <div id="vocalIgnoredBadges" class="flex flex-wrap gap-1.5 text-[11px] text-slate-400">—</div>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            <div class="ds-subcard p-3.5 space-y-2">
+              <div class="flex justify-between text-xs"><span class="font-semibold text-white">Dinamik De-Esser</span><span id="lblDeesserAmt" class="mono text-rose-300 font-bold">%55</span></div>
+              <input id="rngDeesserAmt" type="range" min="0" max="100" value="55" class="ds-slider w-full" />
+              <div class="flex justify-between text-[10px] text-slate-400 pt-1"><span>Hedef Frekans</span><span id="lblDeesserFreq" class="mono text-cyan-300">6800 Hz</span></div>
+              <input id="rngDeesserFreq" type="range" min="4500" max="9500" step="100" value="6800" class="ds-slider w-full" />
+            </div>
+
+            <div class="ds-subcard p-3.5 space-y-2">
+              <div class="flex justify-between text-xs"><span class="font-semibold text-white">Nefes &amp; Dip Gürültü Kapısı</span><span id="lblBreathGate" class="mono text-rose-300 font-bold">%45</span></div>
+              <input id="rngBreathGate" type="range" min="0" max="100" value="45" class="ds-slider w-full" />
+              <p class="text-[10px] text-slate-400">Cümle aralarındaki nefes ve mikrofon dip gürültüsünü kelime sonlarını kesmeden temizler.</p>
+            </div>
+
+            <div class="ds-subcard p-3.5 space-y-2">
+              <div class="flex justify-between text-xs"><span class="font-semibold text-white">Opto + FET Sıkıştırma</span><span id="lblVocalComp" class="mono text-rose-300 font-bold">%55</span></div>
+              <input id="rngVocalComp" type="range" min="0" max="100" value="55" class="ds-slider w-full" />
+              <p class="text-[10px] text-slate-400">Çift kademeli vokal dengeleme: sabit ses seviyesi ve öne çıkan vurgu.</p>
+            </div>
+
+            <div class="ds-subcard p-3.5 space-y-2">
+              <div class="flex justify-between text-xs"><span class="font-semibold text-white">Varlık (3.2 kHz Presence)</span><span id="lblVocalPresence" class="mono text-cyan-300 font-bold">%55</span></div>
+              <input id="rngVocalPresence" type="range" min="0" max="100" value="55" class="ds-slider w-full" />
+              <p class="text-[10px] text-slate-400">Vokal anlaşılırlığını ve beat önündeki netliğini artırır.</p>
+            </div>
+
+            <div class="ds-subcard p-3.5 space-y-2">
+              <div class="flex justify-between text-xs"><span class="font-semibold text-white">İpeksi Hava (11.5 kHz Air)</span><span id="lblVocalAir" class="mono text-cyan-300 font-bold">%50</span></div>
+              <input id="rngVocalAir" type="range" min="0" max="100" value="50" class="ds-slider w-full" />
+              <p class="text-[10px] text-slate-400">Sertlik eklemeden üst frekans parlaklığı ve nefes derinliği katar.</p>
+            </div>
+
+            <div class="ds-subcard p-3.5 space-y-2">
+              <div class="flex justify-between text-xs"><span class="font-semibold text-white">Stereo Alan &amp; Slap Delay</span><span id="lblVocalSpace" class="mono text-[#b8a9ff] font-bold">%30</span></div>
+              <input id="rngVocalSpace" type="range" min="0" max="100" value="30" class="ds-slider w-full" />
+              <p class="text-[10px] text-slate-400">BPM'e kilitli mono-güvenli stereo genişlik ve derinlik verir.</p>
+            </div>
+
+            <div class="ds-subcard p-3.5 space-y-2">
+              <div class="flex justify-between text-xs"><span class="font-semibold text-white">Otomatik Vokal Ride</span><span id="lblVocalRide" class="mono text-emerald-300 font-bold">%45</span></div>
+              <input id="rngVocalRide" type="range" min="0" max="100" value="45" class="ds-slider w-full" />
+              <p class="text-[10px] text-slate-400">Cümle başı ve sonu ses düşüşlerini kompresör öncesi otomatik dengeler.</p>
+            </div>
+
+            <div class="ds-subcard p-3.5 space-y-2">
+              <div class="flex justify-between text-xs"><span class="font-semibold text-white">Oda / Kutu Temizliği (320 Hz)</span><span id="lblBoxiness" class="mono text-emerald-300 font-bold">%40</span></div>
+              <input id="rngBoxiness" type="range" min="0" max="100" value="40" class="ds-slider w-full" />
+              <p class="text-[10px] text-slate-400">Ev/oda kayıtlarındaki kutu çınlamasını ve çamuru temizler.</p>
+            </div>
+
+            <div class="ds-subcard p-3.5 space-y-2">
+              <div class="flex justify-between text-xs"><span class="font-semibold text-white">Paralel NY Crush &amp; Doubler</span><span id="lblVocalCrush" class="mono text-amber-300 font-bold">%25 / %25</span></div>
+              <div class="grid grid-cols-2 gap-2">
+                <div><div class="text-[9px] text-slate-400">NY Crush</div><input id="rngVocalCrush" type="range" min="0" max="100" value="25" class="ds-slider w-full" /></div>
+                <div><div class="text-[9px] text-slate-400">Stereo Doubler</div><input id="rngVocalDoubler" type="range" min="0" max="100" value="25" class="ds-slider w-full" /></div>
+              </div>
+              <select id="selVocalHarmony" class="w-full rounded-lg border border-white/10 bg-[#05070c] px-2 py-1 text-[11px] text-slate-200">
+                <option value="none">Yapay Armoni: Yok</option>
+                <option value="fifth">Armoni: +5'li (Fifth)</option>
+                <option value="third_scale">Armoni: +3'lü</option>
+                <option value="octave_up">Armoni: +1 Oktav</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- Tek Tıkla Vokal Karakter Presetleri -->
+          <div class="ds-subcard p-3.5 space-y-2">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span class="text-xs font-bold text-white">Vokal Karakter Presetleri (Tek Tıkla Zincir)</span>
+              <span class="mono text-[10px] text-slate-400">Tüm vokal parametrelerini anında kalibre eder</span>
+            </div>
+            <div class="grid grid-cols-2 sm:grid-cols-5 gap-2">
+              <button type="button" data-vpreset="hard_trap" class="vpreset-btn rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2 text-xs font-semibold text-slate-200 hover:border-rose-400/50 hover:bg-rose-500/15 transition">Hard Trap</button>
+              <button type="button" data-vpreset="rnb_velvet" class="vpreset-btn rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2 text-xs font-semibold text-slate-200 hover:border-violet-400/50 hover:bg-violet-500/15 transition">R&amp;B Velvet</button>
+              <button type="button" data-vpreset="dry_rap" class="vpreset-btn rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2 text-xs font-semibold text-slate-200 hover:border-amber-400/50 hover:bg-amber-500/15 transition">Dry Rap</button>
+              <button type="button" data-vpreset="drill_agg" class="vpreset-btn rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2 text-xs font-semibold text-slate-200 hover:border-cyan-400/50 hover:bg-cyan-500/15 transition">Aggressive Drill</button>
+              <button type="button" data-vpreset="pop_radio" class="vpreset-btn rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2 text-xs font-semibold text-slate-200 hover:border-emerald-400/50 hover:bg-emerald-500/15 transition">Pop / Radio</button>
+            </div>
+
+            <!-- Pro Cerrahi & Analog Vokal Katmanı -->
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-white/[0.06]">
+              <div class="space-y-1">
+                <div class="flex justify-between text-[11px]"><span class="text-slate-300">Soothe Sertlik Avcısı</span><span id="lblVocalSoothe" class="mono font-bold text-cyan-300">%50</span></div>
+                <input id="rngVocalSoothe" type="range" min="0" max="100" value="50" class="ds-slider w-full" />
+              </div>
+              <div class="space-y-1">
+                <div class="flex justify-between text-[11px]"><span class="text-slate-300">4x OS Analog Tüp Sıcaklığı</span><span id="lblVocalTube" class="mono font-bold text-amber-300">%40</span></div>
+                <input id="rngVocalTube" type="range" min="0" max="100" value="40" class="ds-slider w-full" />
+              </div>
+              <div class="space-y-1">
+                <div class="flex justify-between text-[11px]"><span class="text-slate-300">Beat Sidechain Vokal Cebi</span><span id="lblVocalPocket" class="mono font-bold text-emerald-300">%55</span></div>
+                <input id="rngVocalPocket" type="range" min="0" max="100" value="55" class="ds-slider w-full" />
+              </div>
+            </div>
+            <div class="flex flex-wrap gap-4 pt-1 text-[11px] text-slate-300">
+              <label class="inline-flex items-center gap-1.5 cursor-pointer"><input id="chkPlosiveGuard" type="checkbox" checked class="accent-rose-500" /> Plosive (P/B Patlama) Koruması</label>
+              <label class="inline-flex items-center gap-1.5 cursor-pointer"><input id="chkDuckingSpace" type="checkbox" checked class="accent-[#7c5cff]" /> Akıllı Ducking Reverb &amp; Delay (Cümle Aralarında Açılır)</label>
+            </div>
+          </div>
+
+          <!-- Key-Aware Auto-Tune + Formant Koruması -->
+          <div class="ds-subcard border-rose-500/30 p-4 space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 class="text-xs font-bold text-white">Key-Aware Auto-Tune (Formant Korumalı PSOLA)</h3>
+                <p class="text-[10px] text-slate-400">Parçanın aktif tonuna (Key) kilitlenerek perde düzeltmesi uygular; ünsüz harfleri bozmaz.</p>
+              </div>
+              <label class="inline-flex items-center gap-2 cursor-pointer rounded-lg border border-rose-400/35 bg-rose-500/10 px-3 py-1.5 text-xs font-bold text-rose-200">
+                <input id="chkAutoTune" type="checkbox" class="accent-rose-500" />
+                <span>Auto-Tune Aktif</span>
+              </label>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div class="space-y-1">
+                <div class="flex justify-between text-[11px]"><span class="text-slate-300">Retune Speed</span><span id="lblRetuneSpeed" class="mono font-bold text-rose-300">20 ms</span></div>
+                <input id="rngRetuneSpeed" type="range" min="0" max="80" value="20" class="ds-slider w-full" />
+                <div class="flex justify-between text-[9px] text-slate-500"><span>0ms (Hard)</span><span>80ms (Doğal)</span></div>
+              </div>
+              <div class="space-y-1">
+                <div class="flex justify-between text-[11px]"><span class="text-slate-300">Humanize (Vibrato)</span><span id="lblAutotuneHumanize" class="mono font-bold text-cyan-300">%25</span></div>
+                <input id="rngAutotuneHumanize" type="range" min="0" max="100" value="25" class="ds-slider w-full" />
+              </div>
+              <div class="space-y-1">
+                <div class="flex justify-between text-[11px]"><span class="text-slate-300">Formant Kaydırma</span><span id="lblFormantShift" class="mono font-bold text-[#b8a9ff]">0.0 st</span></div>
+                <input id="rngFormantShift" type="range" min="-6" max="6" step="0.5" value="0" class="ds-slider w-full" />
+                <label class="inline-flex items-center gap-1.5 text-[10px] text-slate-400 pt-0.5"><input id="chkFormantPreserve" type="checkbox" checked class="accent-[#7c5cff]" /> Doğal Formant Koruması</label>
+              </div>
+            </div>
+          </div>
+
+          <!-- Profesyonel Melodyne Nota Editörü (Piano-Roll) -->
+          <div class="ds-subcard border-cyan-500/30 p-4 space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 class="text-xs font-bold text-white">Melodyne Nota &amp; Perde Editörü (64-bit YIN + PSOLA)</h3>
+                <p class="text-[10px] text-slate-400">Vokali tek tek nota bloklarına böler; istediğin notayı seçip yukarı/aşağı taşıyabilir veya gama kilitleyebilirsin.</p>
+              </div>
+              <div class="flex items-center gap-2">
+                <button type="button" id="btnMelodyneSnapAll" class="hidden ds-btn-ghost rounded-lg px-2.5 py-1.5 text-[11px] font-semibold text-emerald-300 border-emerald-400/30">Tümünü Gam'a Kilitle</button>
+                <button type="button" id="btnAnalyzeMelodyne" class="rounded-lg bg-gradient-to-r from-cyan-500 to-[#7c5cff] px-3 py-1.5 text-xs font-bold text-slate-950 shadow hover:brightness-110 transition">Notaları Analiz Et (Melodyne)</button>
+              </div>
+            </div>
+
+            <div class="overflow-x-auto">
+              <canvas id="melodyneCanvas" width="760" height="210" class="w-full min-w-[540px] h-[210px] rounded-xl bg-[#04060a] border border-white/[0.08] cursor-pointer"></canvas>
+            </div>
+
+            <div id="melodyneInspector" class="hidden flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[#05070c] border border-white/[0.08] p-2.5 text-xs">
+              <div class="flex items-center gap-2">
+                <span class="mono text-[10px] text-slate-400">SEÇİLİ NOTA:</span>
+                <span id="melSelectedNoteLabel" class="mono font-bold text-cyan-300">—</span>
+              </div>
+              <div class="flex flex-wrap items-center gap-1.5">
+                <button type="button" id="btnMelNoteDown" class="ds-btn-ghost rounded px-2.5 py-1 text-[11px] font-bold">▼ -1 Yarım Ton</button>
+                <button type="button" id="btnMelNoteUp" class="ds-btn-ghost rounded px-2.5 py-1 text-[11px] font-bold">▲ +1 Yarım Ton</button>
+                <button type="button" id="btnMelNoteSnap" class="rounded bg-emerald-500/20 border border-emerald-400/40 px-2.5 py-1 text-[11px] font-semibold text-emerald-200">Gam'a Kilitle</button>
+                <div class="flex items-center gap-1.5 pl-2">
+                  <span class="text-[10px] text-slate-400">Ses:</span>
+                  <input id="rngMelNoteGain" type="range" min="-12" max="12" step="0.5" value="0" class="ds-slider w-20" />
+                  <span id="lblMelNoteGain" class="mono text-[10px] text-amber-300 w-10">0.0dB</span>
+                </div>
+                <button type="button" id="btnMelNoteReset" class="ds-btn-ghost rounded px-2 py-1 text-[10px] text-rose-300">Sıfırla</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Vokal Aranje & Beat Senkronizasyonu (Ritim Düzeltme + Kreatif Efektler + Öneriler) -->
+          <div class="ds-subcard border-violet-500/35 p-4 space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 class="text-xs font-bold text-white">Vokal Aranje &amp; Beat Senkronizasyonu</h3>
+                <p class="text-[10px] text-slate-400">Ham vokalde ritim kaçmasını beat ızgarasına oturtur, cümle sonlarına Delay Throw, nakarata genişlik ve Drop öncesine Stutter ekler.</p>
+              </div>
+              <div class="flex items-center gap-2">
+                <button type="button" id="btnApplyVocalArrSuggestions" class="hidden rounded-lg bg-emerald-500/20 border border-emerald-400/40 px-2.5 py-1.5 text-[11px] font-bold text-emerald-200 hover:bg-emerald-500/30 transition">Önerileri Uygula</button>
+                <button type="button" id="btnAnalyzeVocalArr" class="rounded-lg bg-gradient-to-r from-[#7c5cff] to-rose-500 px-3 py-1.5 text-xs font-bold text-white shadow hover:brightness-110 transition">Ritim &amp; Aranje Analizi Yap</button>
+              </div>
+            </div>
+
+            <div id="vocalArrAnalysisBox" class="hidden space-y-2 rounded-xl bg-[#05070c] border border-white/[0.08] p-3">
+              <div class="flex flex-wrap items-center gap-3 mono text-[11px]">
+                <span class="text-slate-400">RİTİM SIKILIĞI: <strong id="lblVocalTightness" class="text-emerald-300">—</strong></span>
+                <span class="text-slate-400">ORT. SAPMA: <strong id="lblVocalDriftMs" class="text-cyan-300">—</strong></span>
+                <span class="text-slate-400">BOŞLUKLAR: <strong id="lblVocalGaps" class="text-[#b8a9ff]">—</strong></span>
+              </div>
+              <div id="vocalArrSuggestionsList" class="space-y-1.5"></div>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div class="space-y-1">
+                <div class="flex justify-between text-[11px]"><span class="text-slate-300">Beat-Grid Ritim Düzeltme</span><span id="lblVocalQuantize" class="mono font-bold text-emerald-300">%0</span></div>
+                <input id="rngVocalQuantize" type="range" min="0" max="100" value="0" class="ds-slider w-full" />
+              </div>
+              <div class="space-y-1">
+                <div class="flex justify-between text-[11px]"><span class="text-slate-300">Cep Kaydırma (Groove)</span><span id="lblVocalPocketMs" class="mono font-bold text-cyan-300">0 ms</span></div>
+                <input id="rngVocalPocketMs" type="range" min="-15" max="15" step="1" value="0" class="ds-slider w-full" />
+              </div>
+              <div class="space-y-1">
+                <div class="flex justify-between text-[11px]"><span class="text-slate-300">Cümle Sonu Delay Throw</span><span id="lblDelayThrow" class="mono font-bold text-[#b8a9ff]">%0</span></div>
+                <input id="rngDelayThrow" type="range" min="0" max="100" value="0" class="ds-slider w-full" />
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1 text-[11px] text-slate-300">
+              <label class="inline-flex items-center gap-2 cursor-pointer"><input id="chkHookLift" type="checkbox" class="accent-[#7c5cff]" /> Hook / Nakarat Otomatik Enerji &amp; Genişlik Artışı</label>
+              <label class="inline-flex items-center gap-2 cursor-pointer"><input id="chkPreDropStutter" type="checkbox" class="accent-rose-500" /> Drop Öncesi Vokal Stutter (1/8 → 1/32)</label>
+              <label class="inline-flex items-center gap-2 cursor-pointer"><input id="chkBridgePhone" type="checkbox" class="accent-amber-500" /> Bridge / Intro Telefon Filtresi Kontrastı</label>
+              <label class="inline-flex items-center gap-2 cursor-pointer"><input id="chkVocalTapeStop" type="checkbox" class="accent-cyan-500" /> Verse Sonu Tape-Stop Efekti</label>
+              <label class="inline-flex items-center gap-2 cursor-pointer"><input id="chkVocalBeatDrop" type="checkbox" class="accent-emerald-500" /> Punchline Beat Cut-Out (Drop Öncesi Beat Susar)</label>
+              <div class="flex items-center gap-2">
+                <span class="text-slate-300 whitespace-nowrap">VocAlign Take Hizalama:</span>
+                <input id="rngVocalAlignTakes" type="range" min="0" max="100" value="75" class="ds-slider flex-1" />
+                <span id="lblVocalAlignTakes" class="mono text-[10px] font-bold text-emerald-300 w-9 text-right">%75</span>
+              </div>
+              <label class="inline-flex items-center gap-2 cursor-pointer"><input id="chkStripSilence" type="checkbox" checked class="accent-emerald-500" /> Zero-Click Strip Silence (Nefes Arası Temizleme)</label>
+              <div class="flex items-center gap-2">
+                <span class="text-slate-300 whitespace-nowrap">Spectral Noise Print:</span>
+                <input id="rngVocalNoisePrint" type="range" min="0" max="100" value="35" class="ds-slider flex-1" />
+                <span id="lblVocalNoisePrint" class="mono text-[10px] font-bold text-cyan-300 w-9 text-right">%35</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <!-- STEP 4: Professional AI Arrangement & Before/After Preview -->
     <div id="wizardStep4" class="wizard-step hidden space-y-4">
       <div class="ds-card daw-rack-screws p-5 space-y-4">
@@ -914,10 +1282,79 @@
           <div id="preAiStatus" class="hidden rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-[11px] text-emerald-300"></div>
         </div>
 
+        <!-- İnteraktif 5-Bant Master Parametrik EQ & Ticari-Üstü DSP -->
+        <div class="ds-subcard border-violet-500/25 p-4 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <span class="text-xs font-bold text-[#b8a9ff]">5-Bant İnteraktif Master EQ &amp; Ticari-Üstü DSP</span>
+              <p class="text-[10px] text-slate-400">Master çıkışına uygulanacak 5 bantlı parametrik eğri ve 64-bit ses motoru anahtarları</p>
+            </div>
+            <button id="btnResetEqCurve" type="button" class="ds-btn-ghost rounded-md px-2.5 py-1 text-[10px]">EQ Sıfırla (0 dB)</button>
+          </div>
+          <canvas id="eqCurveCanvas" width="640" height="84" class="w-full h-[84px] rounded-lg bg-[#04060a] border border-white/[0.06]"></canvas>
+          <div class="grid grid-cols-5 gap-2 text-center">
+            <div>
+              <div class="mono text-[9px] text-slate-400">60 Hz <span id="lblEq0" class="text-cyan-300 font-bold">0.0</span></div>
+              <input id="rngEq0" type="range" min="-6" max="6" step="0.5" value="0" class="ds-slider w-full eq-band-rng" data-eqidx="0" />
+            </div>
+            <div>
+              <div class="mono text-[9px] text-slate-400">250 Hz <span id="lblEq1" class="text-cyan-300 font-bold">0.0</span></div>
+              <input id="rngEq1" type="range" min="-6" max="6" step="0.5" value="0" class="ds-slider w-full eq-band-rng" data-eqidx="1" />
+            </div>
+            <div>
+              <div class="mono text-[9px] text-slate-400">1 kHz <span id="lblEq2" class="text-cyan-300 font-bold">0.0</span></div>
+              <input id="rngEq2" type="range" min="-6" max="6" step="0.5" value="0" class="ds-slider w-full eq-band-rng" data-eqidx="2" />
+            </div>
+            <div>
+              <div class="mono text-[9px] text-slate-400">3.5 kHz <span id="lblEq3" class="text-cyan-300 font-bold">0.0</span></div>
+              <input id="rngEq3" type="range" min="-6" max="6" step="0.5" value="0" class="ds-slider w-full eq-band-rng" data-eqidx="3" />
+            </div>
+            <div>
+              <div class="mono text-[9px] text-slate-400">10 kHz <span id="lblEq4" class="text-cyan-300 font-bold">0.0</span></div>
+              <input id="rngEq4" type="range" min="-6" max="6" step="0.5" value="0" class="ds-slider w-full eq-band-rng" data-eqidx="4" />
+            </div>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1 text-[11px] text-slate-300">
+            <label class="inline-flex items-center gap-2 cursor-pointer"><input id="chk808Fixer" type="checkbox" checked class="accent-[#7c5cff]" /> Key-Aware 808 Akort Düzeltici</label>
+            <label class="inline-flex items-center gap-2 cursor-pointer"><input id="chkSubSynth" type="checkbox" checked class="accent-cyan-500" /> Sub-Octave Faz Kilitli Sentez</label>
+            <label class="inline-flex items-center gap-2 cursor-pointer"><input id="chkZDepth" type="checkbox" checked class="accent-emerald-500" /> Z-Ekseni 3D Derinlik Sahneleme</label>
+            <label class="inline-flex items-center gap-2 cursor-pointer"><input id="chkDrumResynth" type="checkbox" checked class="accent-rose-500" /> AI Drum &amp; 808 Re-Synthesis</label>
+            <label class="inline-flex items-center gap-2 cursor-pointer sm:col-span-2"><input id="chkAtmosAdm" type="checkbox" class="accent-sky-400" /> Dolby Atmos 7.1.4 ADM BWF (.wav) Uzamsal Çıktı Üret</label>
+          </div>
+        </div>
+
+        <!-- Modüler Mastering Zinciri Sıralaması -->
+        <div class="ds-subcard border-cyan-500/25 p-4 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-bold text-cyan-200">Modüler Mastering Zinciri Sıralaması</span>
+            <span class="mono text-[10px] text-slate-400">Blok sırasını ◀ / ▶ ile değiştir</span>
+          </div>
+          <div id="modularRackList" class="flex flex-wrap gap-2"></div>
+        </div>
+
         <div class="flex justify-center pt-1">
           <button id="btnAutoMix" class="ds-btn-primary w-full sm:w-auto rounded-xl px-9 py-3.5 text-sm font-bold tracking-tight">
             İşlemi Başlat (Mix &amp; Master)
           </button>
+        </div>
+
+        <!-- Toplu Albüm / Beat Tape Mastering -->
+        <div class="ds-subcard border-amber-500/25 p-4 space-y-2.5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div class="text-xs font-bold text-amber-200">Toplu Albüm / Beat Tape Mastering (Batch Queue)</div>
+              <p class="text-[10px] text-slate-400">EP veya Beat Tape içindeki tüm parçaları aynı hedef LUFS ve ton dengesine eşitleyip tek ZIP olarak indir.</p>
+            </div>
+            <label class="ds-btn-ghost cursor-pointer rounded-lg px-3 py-1.5 text-[11px] font-semibold text-amber-200 border-amber-400/35">
+              + Parçaları Seç (2+)
+              <input id="inputBatchTracks" type="file" multiple accept=".wav,.flac,.mp3,audio/*" class="hidden" />
+            </label>
+          </div>
+          <div id="batchQueueInfo" class="hidden flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-300">
+            <span id="batchQueueLabel">—</span>
+            <button type="button" id="btnRunBatchMaster" class="rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-bold text-slate-950 hover:brightness-110 transition">Albümü Master'la (.ZIP)</button>
+          </div>
+          <div id="batchResultBox" class="hidden text-[10px] text-emerald-300 space-y-1"></div>
         </div>
       </div>
     </div>
@@ -2053,7 +2490,7 @@
     function setMixModalStage(stageNum, pct, subText) {
       document.getElementById('mixProgBar').style.width = `${pct}%`;
       document.getElementById('mixProgPct').textContent = `${pct}%`;
-      if (subText) document.getElementById('mixProgSub').textContent = subText;
+      const _subEl = document.getElementById('mixProgSub'); if (subText && _subEl) _subEl.textContent = subText;
       document.querySelectorAll('#mixProgStages [data-stage]').forEach(el => {
         const s = parseInt(el.dataset.stage, 10);
         const stEl = el.querySelector('.stage-st');
@@ -2072,6 +2509,10 @@
 
     let lastBundleUrl = null;
     let lastMasterUrl = null;
+    let lastMidiUrl = null;
+    let lastPdfUrl = null;
+    let lastMarkersUrl = null;
+    let lastAtmosUrl = null;
     let lastBrowserBundleBlob = null;
     let lastBrowserMasterBlob = null;
 
@@ -2121,6 +2562,15 @@
             arrangement_level: parseInt(document.getElementById('selArrLevel')?.value || '4', 10),
             platform: document.getElementById('selPlatform')?.value || 'beat_store',
             locked_stems: state.stems.filter(s => s.locked).map(s => s.name),
+            reference_match_amount: (parseInt(document.getElementById('rngRefMatch')?.value || '45', 10)) / 100,
+            vocal_settings: getVocalSettingsPayload(),
+            chain_order: _modularChain.slice(),
+            custom_eq_gains: _getCustomEqGains(),
+            enable_808_fixer: document.getElementById('chk808Fixer')?.checked ?? true,
+            enable_sub_synth: document.getElementById('chkSubSynth')?.checked ?? true,
+            enable_z_depth: document.getElementById('chkZDepth')?.checked ?? true,
+            enable_drum_resynth: document.getElementById('chkDrumResynth')?.checked ?? true,
+            export_atmos_adm: document.getElementById('chkAtmosAdm')?.checked ?? false,
             macros: state.macros,
             stem_gains: Object.fromEntries(state.stems.map(s => [s.role, s.gainDb || 0])),
           };
@@ -2136,8 +2586,21 @@
             });
             lastBundleUrl = md.bundle_url || `/api/export/${state.backendSessionId}?kind=bundle`;
             lastMasterUrl = md.export_url || `/api/export/${state.backendSessionId}?kind=master`;
+            const rawUrl = md.raw_url || `/api/export/${state.backendSessionId}?kind=raw`;
+            if (md.vocal_info) applyVocalPresenceUI(md.vocal_info);
+            if (Array.isArray(md.sections)) state.sections = md.sections;
             const prevEl = document.getElementById('mixPreviewPlayer');
+            const rawEl = document.getElementById('mixRawPlayer');
             prevEl.src = lastMasterUrl + '&t=' + Date.now();
+            if (rawEl) rawEl.src = rawUrl + '&t=' + Date.now();
+            lastMidiUrl = md.midi_url || `/api/export/${state.backendSessionId}?kind=midi`;
+            lastPdfUrl = md.pdf_url || `/api/export/${state.backendSessionId}?kind=pdf`;
+            lastMarkersUrl = md.markers_url || `/api/export/${state.backendSessionId}?kind=markers`;
+            lastAtmosUrl = md.atmos_url || null;
+            const btnAtmos = document.getElementById('btnDownloadAtmos');
+            if (btnAtmos) btnAtmos.classList.toggle('hidden', !lastAtmosUrl);
+            renderCommercialScore(md.commercial_score);
+            initMasterMonitorConsole(lastMasterUrl + '&t=' + Date.now(), md.sections || state.sections || []);
             document.getElementById('previewStatusBadge').textContent = '64-bit DSP Hazır';
             document.getElementById('mixBundleMeta').textContent = `${state.stems.length} Stem + 24-bit WAV${md.mp3_included ? ` + ${mp3Br}k MP3` : ''}`;
             document.getElementById('mixDownloadHint').innerHTML = md.mp3_included
@@ -2566,6 +3029,10 @@
           state.autoDetectedGenre = true;
           document.getElementById('refLabel').textContent = `Oto-Referans: ${GENRES[ud.detected_genre].ref}`;
         }
+        if (ud.vocal_info) applyVocalPresenceUI(ud.vocal_info);
+        if (Array.isArray(ud.sections)) state.sections = ud.sections;
+        const splitBar = document.getElementById('splitStemsBar');
+        if (splitBar) splitBar.classList.toggle('hidden', (ud.stem_count || files.length) !== 1);
         state.stemsLoaded = true;
         state.backendMixReady = false;
         renderAll();
@@ -2636,7 +3103,71 @@
       tryBackendUpload(files);
     };
 
-    document.getElementById('inputRef').onchange = (e) => { const f = e.target.files?.[0]; if (!f) return; state.customReferenceName = f.name; document.getElementById('refLabel').textContent = `Özel Ref: ${f.name}`; showToast(`Referans '${f.name}' yüklendi.`); };
+    document.getElementById('rngRefMatch')?.addEventListener('input', (e) => {
+      const lbl = document.getElementById('lblRefMatch');
+      if (lbl) lbl.textContent = `%${e.target.value}`;
+    });
+
+    document.getElementById('inputRef').onchange = async (e) => {
+      const f = e.target.files?.[0];
+      if (!f) return;
+      state.customReferenceName = f.name;
+      document.getElementById('refLabel').textContent = `Özel Ref: ${f.name}`;
+      if (location.protocol.startsWith('http')) {
+        try {
+          if (!state.backendSessionId) {
+            const sr = await fetch('/api/session/new', { method: 'POST' });
+            if (sr.ok) { const sd = await sr.json(); state.backendSessionId = sd.session_id; }
+          }
+          if (state.backendSessionId) {
+            const fd = new FormData();
+            fd.append('session_id', state.backendSessionId);
+            fd.append('file', f);
+            const rr = await fetch('/api/upload_reference', { method: 'POST', body: fd });
+            if (rr.ok) { showToast(`Referans '${f.name}' 64-bit motora yüklendi.`); return; }
+          }
+        } catch (_) {}
+      }
+      showToast(`Referans '${f.name}' seçildi.`);
+    };
+
+    document.getElementById('btnSplitStems')?.addEventListener('click', async () => {
+      if (!state.backendSessionId) {
+        showToast('Önce tek bir WAV/FLAC dosyası yükleyin.');
+        return;
+      }
+      const btn = document.getElementById('btnSplitStems');
+      const orig = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = 'Ayrıştırılıyor...';
+      try {
+        const res = await fetch('/api/split_stems', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ session_id: state.backendSessionId, include_vocals: true }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'Ayırma başarısız.');
+        if (Array.isArray(data.stems)) {
+          state.stems = data.stems.map((s, idx) => ({
+            id: `split_${idx}_${Date.now()}`, name: s.name, role: s.role, locked: false, solo: false, mute: false, gainDb: 0.0,
+            confidence: 0.94, grooveMs: 0.0, isHero: s.role === 'drums',
+            shape: { sharpness: s.role === 'drums' ? 0.8 : 0.4, weight: s.role === 'bass' ? 0.85 : 0.4, texture: 0.4, brightness: 0.5, distance: 0.3 },
+            badges: ['AI/DSP Split', '64-bit Float'], log: 'Tek dosyadan 64-bit HPSS + Mid/Side ile ayrıştırıldı.',
+          }));
+        }
+        if (data.vocal_info) applyVocalPresenceUI(data.vocal_info);
+        if (Array.isArray(data.sections)) state.sections = data.sections;
+        document.getElementById('splitStemsBar')?.classList.add('hidden');
+        renderAll();
+        showToast(`${data.stem_count} stem oluşturuldu (Davul, Bas, Vokal, Melodi)!`);
+      } catch (err) {
+        showToast(err.message || 'Stem ayırma hatası.');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = orig;
+      }
+    });
     document.getElementById('btnSavePreset').onclick = () => { try { localStorage.setItem('hh_automix_preset', JSON.stringify({ genre: state.genre, macros: state.macros, outputMode: state.outputMode })); showToast('Preset kaydedildi.'); } catch { showToast('Preset kaydedilemedi.'); } };
     document.getElementById('btnLoadPreset').onclick = () => { try { const r = localStorage.getItem('hh_automix_preset'); if (!r) return; const p = JSON.parse(r); state.genre = p.genre || state.genre; state.macros = p.macros || state.macros; state.outputMode = p.outputMode || state.outputMode; pushHistory(); renderAll(); showToast('Preset yüklendi.'); } catch {} };
 
@@ -2704,6 +3235,15 @@
             arrangement_level: parseInt(document.getElementById('selArrLevel')?.value || '4', 10),
             platform: document.getElementById('selPlatform')?.value || 'beat_store',
             locked_stems: state.stems.filter(s => s.locked).map(s => s.name),
+            vocal_settings: getVocalSettingsPayload(),
+            chain_order: _modularChain.slice(),
+            custom_eq_gains: _getCustomEqGains(),
+            enable_808_fixer: document.getElementById('chk808Fixer')?.checked ?? true,
+            enable_sub_synth: document.getElementById('chkSubSynth')?.checked ?? true,
+            enable_z_depth: document.getElementById('chkZDepth')?.checked ?? true,
+            enable_drum_resynth: document.getElementById('chkDrumResynth')?.checked ?? true,
+            export_atmos_adm: document.getElementById('chkAtmosAdm')?.checked ?? false,
+            stem_gains: Object.fromEntries(state.stems.map(s => [s.role, s.gainDb || 0])),
             macros: state.macros,
           };
           const mr = await fetch('/api/mix', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(mixPayload) });
@@ -3264,40 +3804,1245 @@
       document.getElementById('sumOutput').textContent = `${om.label} (${om.lufs.toFixed(1)} LUFS) • ${mp3Br}k MP3`;
     }
 
-    function goToWizardStep(step) {
-      const target = Math.max(1, Math.min(5, step));
-      if (target >= 3 && !state.stemsLoaded) {
-        showToast('Sonraki adıma geçmek için lütfen önce stem veya stereo WAV/FLAC dosyası yükleyin!');
-        state.wizardStep = 2;
+    let _melodyneNotes = [];
+    let _melodyneScalePcs = [0, 2, 3, 5, 7, 8, 10];
+    let _melodyneDuration = 10.0;
+    let _melodyneSelectedId = null;
+    let _melodyneEdits = {};
+
+    function getVocalSettingsPayload() {
+      const val = (id, def) => { const el = document.getElementById(id); return el ? parseFloat(el.value) : def; };
+      const chk = (id, def) => { const el = document.getElementById(id); return el ? !!el.checked : def; };
+      return {
+        autotune_enabled: chk('chkAutoTune', false),
+        retune_speed_ms: val('rngRetuneSpeed', 20),
+        humanize: val('rngAutotuneHumanize', 25) / 100.0,
+        formant_shift_st: val('rngFormantShift', 0),
+        formant_preserve: chk('chkFormantPreserve', true),
+        melodyne_edits: _melodyneEdits,
+        vocal_ride: val('rngVocalRide', 45) / 100.0,
+        boxiness_clean: val('rngBoxiness', 40) / 100.0,
+        deesser_amount: val('rngDeesserAmt', 55) / 100.0,
+        deesser_freq: val('rngDeesserFreq', 6800),
+        breath_gate: val('rngBreathGate', 45) / 100.0,
+        vocal_comp: val('rngVocalComp', 55) / 100.0,
+        vocal_crush: val('rngVocalCrush', 25) / 100.0,
+        vocal_presence: val('rngVocalPresence', 55) / 100.0,
+        vocal_air: val('rngVocalAir', 50) / 100.0,
+        vocal_doubler: val('rngVocalDoubler', 25) / 100.0,
+        harmony_mode: document.getElementById('selVocalHarmony')?.value || 'none',
+        vocal_space: val('rngVocalSpace', 30) / 100.0,
+        vocal_soothe: val('rngVocalSoothe', 50) / 100.0,
+        vocal_tube: val('rngVocalTube', 40) / 100.0,
+        vocal_pocket: val('rngVocalPocket', 55) / 100.0,
+        plosive_guard: chk('chkPlosiveGuard', true),
+        ducking_space: chk('chkDuckingSpace', true),
+        vocal_quantize: val('rngVocalQuantize', 0) / 100.0,
+        vocal_pocket_ms: val('rngVocalPocketMs', 0),
+        delay_throw: val('rngDelayThrow', 0) / 100.0,
+        hook_lift: chk('chkHookLift', false),
+        pre_drop_stutter: chk('chkPreDropStutter', false),
+        bridge_phone: chk('chkBridgePhone', false),
+        vocal_tape_stop: chk('chkVocalTapeStop', false),
+        vocal_beat_drop: chk('chkVocalBeatDrop', false),
+        vocal_align_takes: val('rngVocalAlignTakes', 75) / 100.0,
+        vocal_strip_silence: chk('chkStripSilence', true),
+        vocal_noise_print: val('rngVocalNoisePrint', 35) / 100.0,
+      };
+    }
+
+    const _MEL_NOTE_NAMES = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
+    function _melMidiName(m) {
+      const r = Math.round(m);
+      return `${_MEL_NOTE_NAMES[((r % 12) + 12) % 12]}${Math.floor(r / 12) - 1}`;
+    }
+
+    function _drawMelodyneCanvas() {
+      const cv = document.getElementById('melodyneCanvas');
+      if (!cv) return;
+      const ctx = cv.getContext('2d');
+      const w = cv.width, h = cv.height;
+      ctx.clearRect(0, 0, w, h);
+
+      const minMidi = 45, maxMidi = 78; // A2 to F#5
+      const rows = maxMidi - minMidi + 1;
+      const rowH = h / rows;
+      const leftPad = 38;
+
+      // Piano-roll grid
+      for (let m = maxMidi; m >= minMidi; m--) {
+        const y = (maxMidi - m) * rowH;
+        const inScale = _melodyneScalePcs.includes(((m % 12) + 12) % 12);
+        ctx.fillStyle = inScale ? 'rgba(16, 185, 129, 0.06)' : 'rgba(255,255,255,0.01)';
+        ctx.fillRect(leftPad, y, w - leftPad, rowH - 0.5);
+        ctx.strokeStyle = 'rgba(255,255,255,0.04)';
+        ctx.beginPath(); ctx.moveTo(leftPad, y); ctx.lineTo(w, y); ctx.stroke();
+        if (m % 2 === 0 || inScale) {
+          ctx.fillStyle = inScale ? '#6ee7b7' : '#475569';
+          ctx.font = '8px monospace';
+          ctx.fillText(_melMidiName(m), 4, y + rowH - 1);
+        }
+      }
+
+      if (!_melodyneNotes.length) {
+        ctx.fillStyle = '#94a3b8';
+        ctx.font = '12px sans-serif';
+        ctx.fillText('Vokal notalarını görmek için "Notaları Analiz Et (Melodyne)" butonuna bas.', leftPad + 24, h / 2);
+        return;
+      }
+
+      const dur = Math.max(1.0, _melodyneDuration);
+      const plotW = w - leftPad - 8;
+      _melodyneNotes.forEach(n => {
+        const ed = _melodyneEdits[String(n.id)];
+        const dispMidi = ed && ed.target_midi != null ? ed.target_midi : n.detected_midi;
+        const x1 = leftPad + (n.start_sec / dur) * plotW;
+        const x2 = leftPad + (n.end_sec / dur) * plotW;
+        const bw = Math.max(8, x2 - x1);
+        const y = (maxMidi - dispMidi) * rowH;
+        const isSel = n.id === _melodyneSelectedId;
+        const isEdited = !!ed;
+
+        ctx.fillStyle = isSel ? '#f43f5e' : (isEdited ? '#22d3ee' : '#8b5cf6');
+        ctx.beginPath();
+        ctx.roundRect(x1, y - rowH * 0.45, bw, Math.max(6, rowH * 1.1), 4);
+        ctx.fill();
+        if (isSel) {
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+        }
+      });
+    }
+
+    function _updateMelodyneInspector() {
+      const insp = document.getElementById('melodyneInspector');
+      const lbl = document.getElementById('melSelectedNoteLabel');
+      const gRng = document.getElementById('rngMelNoteGain');
+      const gLbl = document.getElementById('lblMelNoteGain');
+      const n = _melodyneNotes.find(x => x.id === _melodyneSelectedId);
+      if (!n || !insp) { insp?.classList.add('hidden'); return; }
+      insp.classList.remove('hidden');
+      const ed = _melodyneEdits[String(n.id)] || {};
+      const curMidi = ed.target_midi != null ? ed.target_midi : Math.round(n.detected_midi);
+      const gDb = ed.gain_db != null ? ed.gain_db : 0.0;
+      if (lbl) lbl.textContent = `${_melMidiName(curMidi)} (Ham: ${n.note_name}, ${n.cents_off >= 0 ? '+' : ''}${n.cents_off}c | ${n.start_sec}s)`;
+      if (gRng) gRng.value = gDb;
+      if (gLbl) gLbl.textContent = `${gDb >= 0 ? '+' : ''}${Number(gDb).toFixed(1)}dB`;
+    }
+
+    document.getElementById('melodyneCanvas')?.addEventListener('click', (ev) => {
+      if (!_melodyneNotes.length) return;
+      const cv = ev.currentTarget;
+      const rect = cv.getBoundingClientRect();
+      const cx = ((ev.clientX - rect.left) / rect.width) * cv.width;
+      const cy = ((ev.clientY - rect.top) / rect.height) * cv.height;
+      const minMidi = 45, maxMidi = 78;
+      const rowH = cv.height / (maxMidi - minMidi + 1);
+      const leftPad = 38;
+      const plotW = cv.width - leftPad - 8;
+      const dur = Math.max(1.0, _melodyneDuration);
+
+      let hit = null, bestD = 9999;
+      _melodyneNotes.forEach(n => {
+        const ed = _melodyneEdits[String(n.id)];
+        const m = ed && ed.target_midi != null ? ed.target_midi : n.detected_midi;
+        const x1 = leftPad + (n.start_sec / dur) * plotW;
+        const x2 = Math.max(x1 + 8, leftPad + (n.end_sec / dur) * plotW);
+        const ny = (maxMidi - m) * rowH;
+        if (cx >= x1 - 4 && cx <= x2 + 4 && Math.abs(cy - ny) < 16) {
+          const d = Math.abs(cy - ny);
+          if (d < bestD) { bestD = d; hit = n; }
+        }
+      });
+      _melodyneSelectedId = hit ? hit.id : null;
+      _drawMelodyneCanvas();
+      _updateMelodyneInspector();
+    });
+
+    function _nudgeSelectedMelNote(deltaSemi) {
+      const n = _melodyneNotes.find(x => x.id === _melodyneSelectedId);
+      if (!n) return;
+      const key = String(n.id);
+      const cur = _melodyneEdits[key] || { start_sec: n.start_sec, end_sec: n.end_sec, target_midi: Math.round(n.detected_midi), gain_db: 0 };
+      cur.target_midi = Math.max(36, Math.min(84, (cur.target_midi != null ? cur.target_midi : Math.round(n.detected_midi)) + deltaSemi));
+      _melodyneEdits[key] = cur;
+      _drawMelodyneCanvas();
+      _updateMelodyneInspector();
+    }
+    document.getElementById('btnMelNoteUp')?.addEventListener('click', () => _nudgeSelectedMelNote(1));
+    document.getElementById('btnMelNoteDown')?.addEventListener('click', () => _nudgeSelectedMelNote(-1));
+    document.getElementById('btnMelNoteSnap')?.addEventListener('click', () => {
+      const n = _melodyneNotes.find(x => x.id === _melodyneSelectedId);
+      if (!n) return;
+      _melodyneEdits[String(n.id)] = { start_sec: n.start_sec, end_sec: n.end_sec, target_midi: n.target_midi, gain_db: (_melodyneEdits[String(n.id)]?.gain_db || 0) };
+      _drawMelodyneCanvas();
+      _updateMelodyneInspector();
+    });
+    document.getElementById('rngMelNoteGain')?.addEventListener('input', (e) => {
+      const n = _melodyneNotes.find(x => x.id === _melodyneSelectedId);
+      if (!n) return;
+      const key = String(n.id);
+      const cur = _melodyneEdits[key] || { start_sec: n.start_sec, end_sec: n.end_sec, target_midi: Math.round(n.detected_midi), gain_db: 0 };
+      cur.gain_db = parseFloat(e.target.value);
+      _melodyneEdits[key] = cur;
+      _updateMelodyneInspector();
+    });
+    document.getElementById('btnMelNoteReset')?.addEventListener('click', () => {
+      if (_melodyneSelectedId == null) return;
+      delete _melodyneEdits[String(_melodyneSelectedId)];
+      _drawMelodyneCanvas();
+      _updateMelodyneInspector();
+    });
+    document.getElementById('btnMelodyneSnapAll')?.addEventListener('click', () => {
+      _melodyneNotes.forEach(n => {
+        _melodyneEdits[String(n.id)] = { start_sec: n.start_sec, end_sec: n.end_sec, target_midi: n.target_midi, gain_db: (_melodyneEdits[String(n.id)]?.gain_db || 0) };
+      });
+      _drawMelodyneCanvas();
+      _updateMelodyneInspector();
+      showToast(`Tüm ${_melodyneNotes.length} vokal notası şarkının tonuna kilitlendi!`);
+    });
+    document.getElementById('btnAnalyzeMelodyne')?.addEventListener('click', async () => {
+      if (!state.backendSessionId) { showToast('Önce vokal kaydı yükleyin.'); return; }
+      const btn = document.getElementById('btnAnalyzeMelodyne');
+      const orig = btn.textContent;
+      btn.disabled = true; btn.textContent = 'Analiz ediliyor...';
+      try {
+        const res = await fetch('/api/vocal/analyze_notes', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ session_id: state.backendSessionId, key: state.key }),
+        });
+        const d = await res.json();
+        if (!res.ok) throw new Error(d.detail || 'Analiz başarısız.');
+        _melodyneNotes = d.notes || [];
+        _melodyneScalePcs = d.scale_pcs || _melodyneScalePcs;
+        _melodyneDuration = d.duration_sec || 10.0;
+        _melodyneSelectedId = _melodyneNotes.length ? _melodyneNotes[0].id : null;
+        document.getElementById('btnMelodyneSnapAll')?.classList.toggle('hidden', !_melodyneNotes.length);
+        _drawMelodyneCanvas();
+        _updateMelodyneInspector();
+        showToast(`${_melodyneNotes.length} vokal nota bloğu çıkarıldı (${d.key}).`);
+      } catch (err) {
+        showToast(err.message || 'Melodyne analizi başarısız.');
+      } finally {
+        btn.disabled = false; btn.textContent = orig;
+      }
+    });
+
+    let _lastVocalArrSuggestions = [];
+    function _applyVocalArrAction(act) {
+      if (!act) return;
+      const setV = (id, v) => { const el = document.getElementById(id); if (el) { el.value = v; el.dispatchEvent(new Event('input')); } };
+      if (act.vocal_quantize != null) setV('rngVocalQuantize', act.vocal_quantize);
+      if (act.delay_throw != null) setV('rngDelayThrow', act.delay_throw);
+      if (act.hook_lift != null) { const e = document.getElementById('chkHookLift'); if (e) e.checked = !!act.hook_lift; }
+      if (act.pre_drop_stutter != null) { const e = document.getElementById('chkPreDropStutter'); if (e) e.checked = !!act.pre_drop_stutter; }
+      if (act.bridge_phone != null) { const e = document.getElementById('chkBridgePhone'); if (e) e.checked = !!act.bridge_phone; }
+    }
+
+    document.getElementById('btnApplyVocalArrSuggestions')?.addEventListener('click', () => {
+      _lastVocalArrSuggestions.forEach(s => _applyVocalArrAction(s.action));
+      showToast('Tüm vokal aranje ve ritim önerileri uygulandı!');
+    });
+
+    document.getElementById('btnAnalyzeVocalArr')?.addEventListener('click', async () => {
+      if (!state.backendSessionId) { showToast('Önce vokal kaydı yükleyin.'); return; }
+      const btn = document.getElementById('btnAnalyzeVocalArr');
+      const orig = btn.textContent;
+      btn.disabled = true; btn.textContent = 'Analiz ediliyor...';
+      try {
+        const res = await fetch('/api/vocal/analyze_arrangement', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ session_id: state.backendSessionId }),
+        });
+        const d = await res.json();
+        if (!res.ok) throw new Error(d.detail || 'Analiz başarısız.');
+        document.getElementById('vocalArrAnalysisBox')?.classList.remove('hidden');
+        document.getElementById('lblVocalTightness').textContent = `%${d.tightness_pct}`;
+        document.getElementById('lblVocalDriftMs').textContent = `${d.avg_offset_ms >= 0 ? '+' : ''}${d.avg_offset_ms} ms (Medyan ${d.median_error_ms}ms)`;
+        document.getElementById('lblVocalGaps').textContent = `${d.phrase_gap_count} cümle sonu`;
+        _lastVocalArrSuggestions = d.suggestions || [];
+        document.getElementById('btnApplyVocalArrSuggestions')?.classList.toggle('hidden', !_lastVocalArrSuggestions.length);
+        const listEl = document.getElementById('vocalArrSuggestionsList');
+        if (listEl) {
+          listEl.innerHTML = _lastVocalArrSuggestions.map((s, idx) => `
+            <div class="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white/[0.03] border border-white/[0.06] px-2.5 py-2 text-[11px]">
+              <div><div class="font-bold text-white">${s.title}</div><div class="text-slate-400 text-[10px]">${s.detail}</div></div>
+              <button type="button" data-vsug="${idx}" class="vsug-apply ds-btn-ghost rounded px-2 py-1 text-[10px] font-semibold text-emerald-300">Uygula</button>
+            </div>
+          `).join('');
+          listEl.querySelectorAll('.vsug-apply').forEach(b => {
+            b.onclick = () => {
+              const sug = _lastVocalArrSuggestions[parseInt(b.dataset.vsug, 10)];
+              if (sug) { _applyVocalArrAction(sug.action); showToast(`'${sug.title}' uygulandı!`); }
+            };
+          });
+        }
+        showToast('Vokal ritim & aranje analizi tamamlandı!');
+      } catch (err) {
+        showToast(err.message || 'Analiz hatası.');
+      } finally {
+        btn.disabled = false; btn.textContent = orig;
+      }
+    });
+
+    const _VOCAL_PRESETS = {
+      hard_trap: { at: true, retune: 5, hum: 10, ride: 55, box: 45, deess: 60, gate: 55, comp: 65, crush: 35, pres: 65, air: 75, dbl: 30, space: 38, harm: 'none' },
+      rnb_velvet: { at: true, retune: 38, hum: 45, ride: 50, box: 35, deess: 50, gate: 40, comp: 55, crush: 15, pres: 50, air: 60, dbl: 45, space: 48, harm: 'third_scale' },
+      dry_rap: { at: false, retune: 60, hum: 70, ride: 70, box: 60, deess: 55, gate: 60, comp: 70, crush: 40, pres: 70, air: 40, dbl: 10, space: 10, harm: 'none' },
+      drill_agg: { at: true, retune: 12, hum: 20, ride: 60, box: 55, deess: 60, gate: 65, comp: 75, crush: 45, pres: 75, air: 55, dbl: 25, space: 22, harm: 'none', soothe: 55, tube: 45, pocket: 65 },
+      pop_radio: { at: true, retune: 25, hum: 35, ride: 65, box: 50, deess: 55, gate: 50, comp: 65, crush: 30, pres: 65, air: 80, dbl: 40, space: 42, harm: 'third_scale', soothe: 60, tube: 50, pocket: 60 },
+    };
+    document.querySelectorAll('.vpreset-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const pr = _VOCAL_PRESETS[btn.dataset.vpreset];
+        if (!pr) return;
+        const setV = (id, v) => { const el = document.getElementById(id); if (el) { el.value = v; el.dispatchEvent(new Event('input')); } };
+        const chkAt = document.getElementById('chkAutoTune'); if (chkAt) chkAt.checked = pr.at;
+        setV('rngRetuneSpeed', pr.retune);
+        setV('rngAutotuneHumanize', pr.hum);
+        setV('rngVocalRide', pr.ride);
+        setV('rngBoxiness', pr.box);
+        setV('rngDeesserAmt', pr.deess);
+        setV('rngBreathGate', pr.gate);
+        setV('rngVocalComp', pr.comp);
+        setV('rngVocalCrush', pr.crush);
+        setV('rngVocalPresence', pr.pres);
+        setV('rngVocalAir', pr.air);
+        setV('rngVocalDoubler', pr.dbl);
+        setV('rngVocalSpace', pr.space);
+        if (pr.soothe != null) setV('rngVocalSoothe', pr.soothe);
+        if (pr.tube != null) setV('rngVocalTube', pr.tube);
+        if (pr.pocket != null) setV('rngVocalPocket', pr.pocket);
+        const selH = document.getElementById('selVocalHarmony'); if (selH) selH.value = pr.harm;
+        showToast(`${btn.textContent.trim()} vokal zinciri uygulandı!`);
+      });
+    });
+
+    function applyVocalPresenceUI(vocalInfo) {
+      const hasRec = !!(vocalInfo && vocalInfo.has_vocal_recording);
+      state.hasVocalRecording = hasRec;
+      const tab = document.getElementById('btnWizVocal');
+      const pill = document.getElementById('vocalStatusPill');
+      const lockNotice = document.getElementById('vocalLockedNotice');
+      const wrap = document.getElementById('vocalControlsWrap');
+      const detEl = document.getElementById('vocalDetectedBadges');
+      const ignEl = document.getElementById('vocalIgnoredBadges');
+      if (tab) {
+        if (hasRec) {
+          tab.classList.remove('opacity-45', 'cursor-not-allowed');
+          tab.textContent = '03b · Vokal ★';
+        } else {
+          tab.classList.add('opacity-45', 'cursor-not-allowed');
+          tab.textContent = '03b · Vokal 🔒';
+        }
+      }
+      if (pill) {
+        pill.textContent = hasRec ? `Aktif (${(vocalInfo.vocal_stems || []).length} Kayıt)` : 'Vokal Kaydı Yok';
+        pill.className = hasRec
+          ? 'rounded-full border border-emerald-400/40 bg-emerald-500/15 px-3 py-1 mono text-[10px] font-bold text-emerald-300'
+          : 'rounded-full border border-slate-600/40 bg-slate-800/60 px-3 py-1 mono text-[10px] font-bold text-slate-400';
+      }
+      if (lockNotice) lockNotice.classList.toggle('hidden', hasRec);
+      if (wrap) {
+        wrap.classList.toggle('opacity-40', !hasRec);
+        wrap.classList.toggle('pointer-events-none', !hasRec);
+      }
+      if (detEl) {
+        const list = (vocalInfo && vocalInfo.vocal_stems) || [];
+        detEl.innerHTML = list.length ? list.map(n => `<span class="rounded bg-emerald-500/15 border border-emerald-400/30 px-2 py-0.5 text-emerald-200">${n}</span>`).join('') : '<span class="text-slate-500">Yok</span>';
+      }
+      if (ignEl) {
+        const list = (vocalInfo && vocalInfo.vocal_loops_ignored) || [];
+        ignEl.innerHTML = list.length ? list.map(n => `<span class="rounded bg-white/5 border border-white/10 px-2 py-0.5 text-slate-300">${n}</span>`).join('') : '<span class="text-slate-500">Yok</span>';
+      }
+    }
+
+    [
+      ['rngDeesserAmt', 'lblDeesserAmt', v => `%${v}`],
+      ['rngDeesserFreq', 'lblDeesserFreq', v => `${v} Hz`],
+      ['rngBreathGate', 'lblBreathGate', v => `%${v}`],
+      ['rngVocalComp', 'lblVocalComp', v => `%${v}`],
+      ['rngVocalPresence', 'lblVocalPresence', v => `%${v}`],
+      ['rngVocalAir', 'lblVocalAir', v => `%${v}`],
+      ['rngVocalSpace', 'lblVocalSpace', v => `%${v}`],
+      ['rngVocalRide', 'lblVocalRide', v => `%${v}`],
+      ['rngBoxiness', 'lblBoxiness', v => `%${v}`],
+      ['rngRetuneSpeed', 'lblRetuneSpeed', v => `${v} ms`],
+      ['rngAutotuneHumanize', 'lblAutotuneHumanize', v => `%${v}`],
+      ['rngFormantShift', 'lblFormantShift', v => `${parseFloat(v) > 0 ? '+' : ''}${parseFloat(v).toFixed(1)} st`],
+      ['rngVocalSoothe', 'lblVocalSoothe', v => `%${v}`],
+      ['rngVocalTube', 'lblVocalTube', v => `%${v}`],
+      ['rngVocalPocket', 'lblVocalPocket', v => `%${v}`],
+      ['rngVocalQuantize', 'lblVocalQuantize', v => `%${v}`],
+      ['rngVocalPocketMs', 'lblVocalPocketMs', v => `${parseInt(v,10) > 0 ? '+' : ''}${v} ms`],
+      ['rngDelayThrow', 'lblDelayThrow', v => `%${v}`],
+      ['rngVocalAlignTakes', 'lblVocalAlignTakes', v => `%${v}`],
+      ['rngVocalNoisePrint', 'lblVocalNoisePrint', v => `%${v}`],
+    ].forEach(([rid, lid, fmt]) => {
+      document.getElementById(rid)?.addEventListener('input', (e) => {
+        const l = document.getElementById(lid);
+        if (l) l.textContent = fmt(e.target.value);
+      });
+    });
+
+    const _updCrushDbl = () => {
+      const c = document.getElementById('rngVocalCrush')?.value || '25';
+      const d = document.getElementById('rngVocalDoubler')?.value || '25';
+      const lbl = document.getElementById('lblVocalCrush');
+      if (lbl) lbl.textContent = `%${c} / %${d}`;
+    };
+    document.getElementById('rngVocalCrush')?.addEventListener('input', _updCrushDbl);
+    document.getElementById('rngVocalDoubler')?.addEventListener('input', _updCrushDbl);
+    _drawMelodyneCanvas();
+
+    // Live Web Audio Monitor Console (Loudness-Matched A/B, Device Sim, Waveform + Sections, 31-band FFT + Phase)
+    let _monCtx = null, _monSrcMaster = null, _monSrcRaw = null, _monGainMaster = null, _monGainRaw = null;
+    let _monFilter1 = null, _monFilter2 = null, _monOutGain = null, _monAnalyser = null, _monSplit = null;
+    let _monAnL = null, _monAnR = null, _monRaf = null, _monMode = 'B', _monEnv = 'studio', _monPeaks = null;
+
+    function _ensureMonitorAudioGraph() {
+      const mEl = document.getElementById('mixPreviewPlayer');
+      const rEl = document.getElementById('mixRawPlayer');
+      if (!mEl || _monCtx) return;
+      try {
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        _monCtx = new Ctx();
+        _monSrcMaster = _monCtx.createMediaElementSource(mEl);
+        _monGainMaster = _monCtx.createGain();
+        _monGainMaster.gain.value = 1.0;
+
+        _monFilter1 = _monCtx.createBiquadFilter();
+        _monFilter1.type = 'peaking';
+        _monFilter1.frequency.value = 1000;
+        _monFilter1.gain.value = 0;
+
+        _monFilter2 = _monCtx.createBiquadFilter();
+        _monFilter2.type = 'peaking';
+        _monFilter2.frequency.value = 4000;
+        _monFilter2.gain.value = 0;
+
+        _monOutGain = _monCtx.createGain();
+        _monOutGain.gain.value = 1.0;
+
+        _monAnalyser = _monCtx.createAnalyser();
+        _monAnalyser.fftSize = 256;
+        _monSplit = _monCtx.createChannelSplitter(2);
+        _monAnL = _monCtx.createAnalyser(); _monAnL.fftSize = 256;
+        _monAnR = _monCtx.createAnalyser(); _monAnR.fftSize = 256;
+
+        _monSrcMaster.connect(_monGainMaster);
+        _monGainMaster.connect(_monFilter1);
+
+        if (rEl) {
+          _monSrcRaw = _monCtx.createMediaElementSource(rEl);
+          _monGainRaw = _monCtx.createGain();
+          _monGainRaw.gain.value = 0.0;
+          _monSrcRaw.connect(_monGainRaw);
+          _monGainRaw.connect(_monFilter1);
+        }
+
+        _monFilter1.connect(_monFilter2);
+        _monFilter2.connect(_monOutGain);
+        _monOutGain.connect(_monAnalyser);
+        _monOutGain.connect(_monSplit);
+        _monSplit.connect(_monAnL, 0);
+        _monSplit.connect(_monAnR, 1);
+        _monOutGain.connect(_monCtx.destination);
+      } catch (_) {}
+    }
+
+    function setMonitorEnvironment(env) {
+      _monEnv = env;
+      document.querySelectorAll('.mon-btn').forEach(b => {
+        const active = b.dataset.mon === env;
+        b.className = active
+          ? 'mon-btn rounded px-2 py-0.5 text-[10px] font-semibold bg-cyan-500/20 text-cyan-200 border border-cyan-400/40'
+          : 'mon-btn rounded px-2 py-0.5 text-[10px] font-medium bg-white/[0.04] text-slate-400 border border-white/10 hover:text-white';
+      });
+      if (!_monFilter1 || !_monFilter2 || !_monOutGain) return;
+      _monFilter1.type = 'peaking'; _monFilter1.frequency.value = 1000; _monFilter1.Q.value = 0.7; _monFilter1.gain.value = 0;
+      _monFilter2.type = 'peaking'; _monFilter2.frequency.value = 4000; _monFilter2.Q.value = 0.7; _monFilter2.gain.value = 0;
+      _monOutGain.gain.value = 1.0;
+      if (env === 'spotify') { _monOutGain.gain.value = 0.65; }
+      else if (env === 'apple') { _monOutGain.gain.value = 0.52; }
+      else if (env === 'phone') {
+        _monFilter1.type = 'highpass'; _monFilter1.frequency.value = 340;
+        _monFilter2.type = 'lowpass'; _monFilter2.frequency.value = 6200;
+      } else if (env === 'car') {
+        _monFilter1.type = 'lowshelf'; _monFilter1.frequency.value = 75; _monFilter1.gain.value = 4.0;
+        _monFilter2.type = 'peaking'; _monFilter2.frequency.value = 1400; _monFilter2.gain.value = -2.0;
+      } else if (env === 'club') {
+        _monFilter1.type = 'lowshelf'; _monFilter1.frequency.value = 55; _monFilter1.gain.value = 3.5;
+        _monFilter2.type = 'highshelf'; _monFilter2.frequency.value = 8500; _monFilter2.gain.value = 2.0;
+      }
+    }
+
+    function setMonitorAB(mode) {
+      _monMode = mode;
+      const bA = document.getElementById('btnAbRaw');
+      const bB = document.getElementById('btnAbMaster');
+      if (bA && bB) {
+        bA.className = mode === 'A'
+          ? 'rounded-md bg-rose-500 px-2.5 py-1 text-[10px] font-bold text-white shadow shadow-rose-500/40 transition'
+          : 'rounded-md border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[10px] font-semibold text-slate-400 hover:text-white transition';
+        bB.className = mode === 'B'
+          ? 'rounded-md bg-[#7c5cff] px-2.5 py-1 text-[10px] font-bold text-white shadow shadow-[#7c5cff]/40 transition'
+          : 'rounded-md border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[10px] font-semibold text-slate-400 hover:text-white transition';
+      }
+      if (_monGainMaster && _monGainRaw) {
+        _monGainMaster.gain.value = mode === 'B' ? 1.0 : 0.0;
+        _monGainRaw.gain.value = mode === 'A' ? 1.0 : 0.0;
+      }
+    }
+
+    function _drawWaveformCanvas(progress = 0) {
+      const cv = document.getElementById('waveformCanvas');
+      if (!cv) return;
+      const ctx = cv.getContext('2d');
+      const w = cv.width, h = cv.height;
+      ctx.clearRect(0, 0, w, h);
+      const peaks = _monPeaks;
+      if (!peaks || !peaks.length) {
+        ctx.fillStyle = '#1e293b';
+        ctx.fillRect(0, h / 2 - 1, w, 2);
+        return;
+      }
+      const barW = w / peaks.length;
+      for (let i = 0; i < peaks.length; i++) {
+        const x = i * barW;
+        const amp = Math.max(2, peaks[i] * (h * 0.86));
+        const y = (h - amp) / 2;
+        ctx.fillStyle = (i / peaks.length) <= progress ? '#a78bfa' : '#334155';
+        ctx.fillRect(x, y, Math.max(1, barW - 1), amp);
+      }
+      if (progress > 0 && progress < 1) {
+        ctx.fillStyle = '#22d3ee';
+        ctx.fillRect(progress * w, 0, 2, h);
+      }
+    }
+
+    function _startMonitorLoop() {
+      if (_monRaf) cancelAnimationFrame(_monRaf);
+      const specCv = document.getElementById('spectrumCanvas');
+      const mEl = document.getElementById('mixPreviewPlayer');
+      const freqBuf = _monAnalyser ? new Uint8Array(_monAnalyser.frequencyBinCount) : null;
+      const timeL = _monAnL ? new Float32Array(_monAnL.fftSize) : null;
+      const timeR = _monAnR ? new Float32Array(_monAnR.fftSize) : null;
+
+      function tick() {
+        if (mEl && mEl.duration > 0) {
+          _drawWaveformCanvas(mEl.currentTime / mEl.duration);
+        }
+        if (specCv && _monAnalyser && freqBuf) {
+          _monAnalyser.getByteFrequencyData(freqBuf);
+          const sctx = specCv.getContext('2d');
+          const sw = specCv.width, sh = specCv.height;
+          sctx.clearRect(0, 0, sw, sh);
+          const bands = 31;
+          const bw = sw / bands;
+          for (let i = 0; i < bands; i++) {
+            const idx = Math.min(freqBuf.length - 1, Math.floor(Math.pow(i / bands, 1.45) * (freqBuf.length * 0.85)));
+            const v = freqBuf[idx] / 255.0;
+            const bh = Math.max(2, v * (sh - 4));
+            sctx.fillStyle = v > 0.78 ? '#f43f5e' : (v > 0.48 ? '#22d3ee' : '#7c5cff');
+            sctx.fillRect(i * bw + 1, sh - bh, Math.max(2, bw - 2), bh);
+          }
+        }
+        if (_monAnL && _monAnR && timeL && timeR) {
+          _monAnL.getFloatTimeDomainData(timeL);
+          _monAnR.getFloatTimeDomainData(timeR);
+          let num = 0, dL = 0, dR = 0;
+          for (let i = 0; i < timeL.length; i++) {
+            num += timeL[i] * timeR[i];
+            dL += timeL[i] * timeL[i];
+            dR += timeR[i] * timeR[i];
+          }
+          const corr = (dL > 1e-8 && dR > 1e-8) ? (num / Math.sqrt(dL * dR)) : 1.0;
+          const valEl = document.getElementById('phaseCorrVal');
+          const barEl = document.getElementById('phaseCorrBar');
+          if (valEl) {
+            valEl.textContent = (corr >= 0 ? '+' : '') + corr.toFixed(2);
+            valEl.className = corr < 0 ? 'font-bold text-rose-400' : 'font-bold text-emerald-400';
+          }
+          if (barEl) {
+            const pct = Math.max(4, Math.min(100, ((corr + 1) / 2) * 100));
+            barEl.style.width = `${pct}%`;
+            barEl.style.marginLeft = '0%';
+            barEl.className = corr < 0 ? 'h-full bg-rose-500 transition-all duration-150' : 'h-full bg-emerald-400 transition-all duration-150';
+          }
+          const gCv = document.getElementById('goniometerCanvas');
+          if (gCv) {
+            const gctx = gCv.getContext('2d');
+            const gw = gCv.width, gh = gCv.height;
+            gctx.fillStyle = 'rgba(4,6,10,0.38)';
+            gctx.fillRect(0, 0, gw, gh);
+            gctx.strokeStyle = 'rgba(255,255,255,0.08)';
+            gctx.lineWidth = 1;
+            gctx.beginPath();
+            gctx.moveTo(gw * 0.5, 2); gctx.lineTo(gw * 0.5, gh - 2);
+            gctx.moveTo(4, gh * 0.5); gctx.lineTo(gw - 4, gh * 0.5);
+            gctx.stroke();
+            gctx.fillStyle = corr < 0 ? '#f43f5e' : '#22d3ee';
+            for (let i = 0; i < timeL.length; i += 2) {
+              const mid = (timeL[i] + timeR[i]) * 0.5;
+              const side = (timeL[i] - timeR[i]) * 0.5;
+              const gx = gw * 0.5 + side * (gw * 0.85);
+              const gy = gh * 0.5 - mid * (gh * 0.85);
+              gctx.fillRect(gx, gy, 1.5, 1.5);
+            }
+          }
+        }
+        _monRaf = requestAnimationFrame(tick);
+      }
+      _monRaf = requestAnimationFrame(tick);
+    }
+
+    async function initMasterMonitorConsole(masterUrl, sections) {
+      const mEl = document.getElementById('mixPreviewPlayer');
+      const rEl = document.getElementById('mixRawPlayer');
+      const btnRaw = document.getElementById('btnAbRaw');
+      if (btnRaw) btnRaw.disabled = !(rEl && rEl.src);
+      setMonitorAB('B');
+      setMonitorEnvironment('studio');
+
+      // Render section markers
+      const secBar = document.getElementById('sectionMarkersBar');
+      if (secBar) {
+        const list = Array.isArray(sections) ? sections : [];
+        secBar.innerHTML = list.map(s =>
+          `<button type="button" data-seek="${s.start_sec}" class="sec-jump rounded border border-white/10 bg-white/[0.04] px-2 py-0.5 mono text-[9px] text-slate-300 hover:bg-[#7c5cff]/30 hover:text-white transition">${String(s.label || '').toUpperCase()} (${Math.floor(s.start_sec)}s)</button>`
+        ).join('');
+        secBar.querySelectorAll('.sec-jump').forEach(b => {
+          b.onclick = () => {
+            const t = parseFloat(b.dataset.seek || '0');
+            if (mEl) mEl.currentTime = t;
+            if (rEl && rEl.src) rEl.currentTime = t;
+          };
+        });
+      }
+
+      // Decode waveform peaks asynchronously
+      try {
+        const resp = await fetch(masterUrl);
+        const buf = await resp.arrayBuffer();
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        const tmp = new Ctx();
+        const dec = await tmp.decodeAudioData(buf);
+        await tmp.close();
+        const ch = dec.getChannelData(0);
+        const bins = 120;
+        const step = Math.max(1, Math.floor(ch.length / bins));
+        const pks = [];
+        for (let i = 0; i < bins; i++) {
+          let mx = 0;
+          const base = i * step;
+          for (let j = 0; j < step; j += Math.max(1, Math.floor(step / 32))) {
+            const v = Math.abs(ch[base + j] || 0);
+            if (v > mx) mx = v;
+          }
+          pks.push(mx);
+        }
+        _monPeaks = pks;
+        _drawWaveformCanvas(0);
+      } catch (_) {}
+
+      if (mEl && !mEl._monBound) {
+        mEl._monBound = true;
+        mEl.addEventListener('play', () => {
+          _ensureMonitorAudioGraph();
+          if (_monCtx && _monCtx.state === 'suspended') _monCtx.resume();
+          if (rEl && rEl.src) { rEl.currentTime = mEl.currentTime; rEl.play().catch(() => {}); }
+          _startMonitorLoop();
+        });
+        mEl.addEventListener('pause', () => {
+          if (rEl) rEl.pause();
+        });
+        mEl.addEventListener('seeked', () => {
+          if (rEl && rEl.src && Math.abs(rEl.currentTime - mEl.currentTime) > 0.08) {
+            rEl.currentTime = mEl.currentTime;
+          }
+        });
+      }
+      const wfCv = document.getElementById('waveformCanvas');
+      if (wfCv && !wfCv._seekBound) {
+        wfCv._seekBound = true;
+        wfCv.addEventListener('click', (ev) => {
+          if (!mEl || !mEl.duration) return;
+          const rect = wfCv.getBoundingClientRect();
+          const frac = Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width));
+          mEl.currentTime = frac * mEl.duration;
+          if (rEl && rEl.src) rEl.currentTime = mEl.currentTime;
+        });
+      }
+    }
+
+    function renderCommercialScore(cs) {
+      const card = document.getElementById('commercialScoreCard');
+      if (!card || !cs) { card?.classList.add('hidden'); return; }
+      card.classList.remove('hidden');
+      document.getElementById('scoreGradeBadge').textContent = cs.grade || 'A';
+      document.getElementById('scoreOverallVal').textContent = `${cs.overall_score || 0}/100`;
+      document.getElementById('scoreSummaryTxt').textContent = cs.summary || '';
+      const p = cs.pillars || {};
+      const items = [
+        ['SUB', p.sub_balance], ['VOKAL', p.vocal_clarity], ['FAZ', p.stereo_phase], ['PUNCH', p.dynamic_punch], ['CODEC', p.codec_resilience]
+      ];
+      const grid = document.getElementById('scorePillarsGrid');
+      if (grid) {
+        grid.innerHTML = items.map(([k, v]) => `
+          <div class="rounded bg-white/[0.04] border border-white/[0.06] p-1.5">
+            <div class="text-slate-400">${k}</div>
+            <div class="font-bold ${v >= 85 ? 'text-emerald-300' : 'text-amber-300'}">${v ?? '—'}</div>
+          </div>
+        `).join('');
+      }
+    }
+
+    document.getElementById('btnDownloadMidi')?.addEventListener('click', () => {
+      if (lastMidiUrl) {
+        const a = document.createElement('a'); a.href = lastMidiUrl; a.download = `distorted_studio_${state.genre}.mid`; a.click();
+        showToast('808 & Akor MIDI (.mid) indiriliyor...');
       } else {
-        state.wizardStep = target;
+        showToast('Önce mix işlemini tamamlayın.');
+      }
+    });
+
+    document.getElementById('btnDownloadPdfCert')?.addEventListener('click', () => {
+      if (lastPdfUrl) {
+        const a = document.createElement('a'); a.href = lastPdfUrl; a.download = `distorted_studio_certificate_${state.genre}.pdf`; a.click();
+        showToast('PDF Mastering Sertifikası indiriliyor...');
+      } else {
+        showToast('Önce mix işlemini tamamlayın.');
+      }
+    });
+
+    document.getElementById('btnDownloadAtmos')?.addEventListener('click', () => {
+      if (lastAtmosUrl) {
+        const a = document.createElement('a'); a.href = lastAtmosUrl; a.download = `distorted_studio_atmos_714_${state.genre}.wav`; a.click();
+        showToast('Dolby Atmos 7.1.4 ADM BWF (.wav) indiriliyor...');
+      } else {
+        showToast('Önce Adım 5\'te Dolby Atmos 7.1.4 ADM seçeneğini işaretleyip mixi başlatın.');
+      }
+    });
+
+    document.getElementById('btnDownloadMarkers')?.addEventListener('click', () => {
+      if (lastMarkersUrl) {
+        const a = document.createElement('a'); a.href = lastMarkersUrl; a.download = `distorted_studio_markers_${state.genre}.csv`; a.click();
+        showToast('DAW Bölüm Markerları (.csv) indiriliyor...');
+      } else {
+        showToast('Önce mix işlemini tamamlayın.');
+      }
+    });
+
+    function _getCustomEqGains() {
+      return [0, 1, 2, 3, 4].map(i => parseFloat(document.getElementById('rngEq' + i)?.value || '0'));
+    }
+
+    function _drawEqCurve() {
+      const cv = document.getElementById('eqCurveCanvas');
+      if (!cv) return;
+      const ctx = cv.getContext('2d');
+      const w = cv.width, h = cv.height;
+      ctx.clearRect(0, 0, w, h);
+      ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+      ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(0, h / 2); ctx.lineTo(w, h / 2); ctx.stroke();
+      const gains = _getCustomEqGains();
+      const xs = [0.08, 0.26, 0.48, 0.72, 0.92].map(f => f * w);
+      const ys = gains.map(g => (h / 2) - (g / 6.0) * (h * 0.40));
+      ctx.strokeStyle = '#22d3ee';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(0, h / 2);
+      for (let i = 0; i < xs.length; i++) {
+        const prevX = i === 0 ? 0 : xs[i - 1];
+        const prevY = i === 0 ? h / 2 : ys[i - 1];
+        const cx = (prevX + xs[i]) / 2;
+        ctx.bezierCurveTo(cx, prevY, cx, ys[i], xs[i], ys[i]);
+      }
+      ctx.bezierCurveTo((xs[4] + w) / 2, ys[4], (xs[4] + w) / 2, h / 2, w, h / 2);
+      ctx.stroke();
+      xs.forEach((px, i) => {
+        ctx.fillStyle = Math.abs(gains[i]) > 0.1 ? '#7c5cff' : '#94a3b8';
+        ctx.beginPath(); ctx.arc(px, ys[i], 4, 0, Math.PI * 2); ctx.fill();
+      });
+    }
+
+    document.querySelectorAll('.eq-band-rng').forEach(el => {
+      el.addEventListener('input', () => {
+        const idx = el.dataset.eqidx;
+        const lbl = document.getElementById('lblEq' + idx);
+        const val = parseFloat(el.value || '0');
+        if (lbl) lbl.textContent = (val > 0 ? '+' : '') + val.toFixed(1);
+        _drawEqCurve();
+      });
+    });
+    document.getElementById('btnResetEqCurve')?.addEventListener('click', () => {
+      [0, 1, 2, 3, 4].forEach(i => {
+        const el = document.getElementById('rngEq' + i);
+        const lbl = document.getElementById('lblEq' + i);
+        if (el) el.value = '0';
+        if (lbl) lbl.textContent = '0.0';
+      });
+      _drawEqCurve();
+    });
+    _drawEqCurve();
+
+    document.getElementById('btnSaveDsproj')?.addEventListener('click', () => {
+      const proj = {
+        format: 'distorted_studio_project_v1',
+        saved_at: new Date().toISOString(),
+        genre: state.genre,
+        workflowMode: state.workflowMode,
+        outputMode: state.outputMode,
+        bpm: state.bpm,
+        key: state.key,
+        macros: state.macros,
+        vocal_settings: getVocalSettingsPayload(),
+        reference_match_amount: parseInt(document.getElementById('rngRefMatch')?.value || '45', 10),
+        stems: state.stems.map(s => ({ name: s.name, role: s.role, gainDb: s.gainDb, locked: s.locked, mute: s.mute, solo: s.solo })),
+      };
+      const blob = new Blob([JSON.stringify(proj, null, 2)], { type: 'application/json' });
+      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `proje_${state.genre}_${state.bpm}bpm.dsproj`; a.click();
+      showToast('.dsproj proje dosyası kaydedildi!');
+    });
+
+    document.getElementById('inputLoadDsproj')?.addEventListener('change', async (e) => {
+      const f = e.target.files?.[0];
+      if (!f) return;
+      try {
+        const proj = JSON.parse(await f.text());
+        if (proj.genre && GENRES[proj.genre]) state.genre = proj.genre;
+        if (proj.workflowMode) state.workflowMode = proj.workflowMode;
+        if (proj.outputMode) state.outputMode = proj.outputMode;
+        if (proj.bpm) state.bpm = proj.bpm;
+        if (proj.key) state.key = proj.key;
+        if (proj.macros) state.macros = Object.assign({}, state.macros, proj.macros);
+        if (proj.vocal_settings && proj.vocal_settings.melodyne_edits) {
+          _melodyneEdits = proj.vocal_settings.melodyne_edits;
+        }
+        if (Array.isArray(proj.stems) && state.stems.length) {
+          proj.stems.forEach(ps => {
+            const match = state.stems.find(s => s.name === ps.name);
+            if (match) {
+              if (ps.role) match.role = ps.role;
+              if (ps.gainDb != null) match.gainDb = ps.gainDb;
+              if (ps.locked != null) match.locked = ps.locked;
+              if (ps.mute != null) match.mute = ps.mute;
+              if (ps.solo != null) match.solo = ps.solo;
+            }
+          });
+        }
+        renderAll();
+        showToast(`Proje '${f.name}' yüklendi!`);
+      } catch (_) {
+        showToast('Geçersiz .dsproj dosyası.');
+      }
+      e.target.value = '';
+    });
+
+    document.getElementById('btnExportStoryVideo')?.addEventListener('click', async () => {
+      const mEl = document.getElementById('mixPreviewPlayer');
+      const rEl = document.getElementById('mixRawPlayer');
+      if (!mEl || !mEl.src) { showToast('Önce mix işlemini tamamlayın.'); return; }
+      const btn = document.getElementById('btnExportStoryVideo');
+      const orig = btn.textContent;
+      btn.disabled = true; btn.textContent = '9:16 Video Hazırlanıyor (12sn)...';
+      try {
+        const cv = document.createElement('canvas');
+        cv.width = 720; cv.height = 1280;
+        const ctx = cv.getContext('2d');
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        const aCtx = new Ctx();
+        const dest = aCtx.createMediaStreamDestination();
+
+        const [bufM, bufR] = await Promise.all([
+          fetch(mEl.src).then(r => r.arrayBuffer()).then(b => aCtx.decodeAudioData(b)),
+          (rEl && rEl.src ? fetch(rEl.src).then(r => r.arrayBuffer()).then(b => aCtx.decodeAudioData(b)) : Promise.resolve(null)),
+        ]);
+        const durSec = Math.min(12.0, bufM.duration);
+        const halfSec = durSec / 2.0;
+
+        const srcM = aCtx.createBufferSource(); srcM.buffer = bufM;
+        const gM = aCtx.createGain();
+        gM.gain.setValueAtTime(0.0, aCtx.currentTime);
+        gM.gain.setValueAtTime(1.0, aCtx.currentTime + halfSec);
+        srcM.connect(gM); gM.connect(dest);
+
+        if (bufR) {
+          const srcR = aCtx.createBufferSource(); srcR.buffer = bufR;
+          const gR = aCtx.createGain();
+          gR.gain.setValueAtTime(1.0, aCtx.currentTime);
+          gR.gain.setValueAtTime(0.0, aCtx.currentTime + halfSec);
+          srcR.connect(gR); gR.connect(dest);
+          srcR.start(0, 0, durSec);
+        }
+        srcM.start(0, 0, durSec);
+
+        const stream = new MediaStream([...cv.captureStream(30).getVideoTracks(), ...dest.stream.getAudioTracks()]);
+        const rec = new MediaRecorder(stream, { mimeType: MediaRecorder.isTypeSupported('video/webm;codecs=vp9') ? 'video/webm;codecs=vp9' : 'video/webm' });
+        const chunks = [];
+        rec.ondataavailable = ev => { if (ev.data.size > 0) chunks.push(ev.data); };
+        const donePromise = new Promise(res => { rec.onstop = res; });
+        rec.start();
+
+        const t0 = performance.now();
+        const drawLoop = () => {
+          const el = (performance.now() - t0) / 1000.0;
+          const isAfter = el >= halfSec;
+          ctx.fillStyle = '#07090f';
+          ctx.fillRect(0, 0, 720, 1280);
+          ctx.fillStyle = isAfter ? 'rgba(124,92,255,0.22)' : 'rgba(244,63,94,0.18)';
+          ctx.fillRect(0, 0, 720, 1280);
+          ctx.fillStyle = '#ffffff'; ctx.font = 'bold 46px sans-serif'; ctx.textAlign = 'center';
+          ctx.fillText('Distorted Studio', 360, 180);
+          ctx.fillStyle = isAfter ? '#34d399' : '#fb7185'; ctx.font = 'bold 54px sans-serif';
+          ctx.fillText(isAfter ? 'B · APEX 64-BIT MASTER' : 'A · HAM KAYIT (ÖNCE)', 360, 340);
+          ctx.fillStyle = '#94a3b8'; ctx.font = '28px monospace';
+          ctx.fillText(`${state.bpm} BPM  •  ${state.key}  •  ${state.genre.toUpperCase()}`, 360, 410);
+          for (let i = 0; i < 36; i++) {
+            const h = 40 + Math.abs(Math.sin(el * 6 + i * 0.45)) * (isAfter ? 280 : 170);
+            ctx.fillStyle = isAfter ? '#22d3ee' : '#f43f5e';
+            ctx.fillRect(60 + i * 17, 740 - h / 2, 11, h);
+          }
+          if (el < durSec) requestAnimationFrame(drawLoop);
+        };
+        requestAnimationFrame(drawLoop);
+        await new Promise(r => setTimeout(r, durSec * 1000));
+        rec.stop();
+        await donePromise;
+        await aCtx.close();
+        const vBlob = new Blob(chunks, { type: 'video/webm' });
+        const a = document.createElement('a'); a.href = URL.createObjectURL(vBlob); a.download = `distorted_studio_before_after_9x16.webm`; a.click();
+        showToast('9:16 Before/After Story videosu indirildi!');
+      } catch (err) {
+        showToast('Story video oluşturulamadı: ' + (err.message || err));
+      } finally {
+        btn.disabled = false; btn.textContent = orig;
+      }
+    });
+
+    // 1. Modular Mastering Chain Order
+    let _modularChain = ['eq', 'glue', 'tape', 'clipper', 'limiter'];
+    const _CHAIN_LABELS = { eq: 'EQ & Ton', glue: 'Multiband Glue', tape: 'Analog Tape/Tube', clipper: 'Soft Clipper', limiter: 'TP Limiter' };
+    function _renderModularRack() {
+      const box = document.getElementById('modularRackList');
+      if (!box) return;
+      box.innerHTML = _modularChain.map((key, idx) => `
+        <div class="flex items-center gap-1.5 rounded-lg border border-white/10 bg-[#05070c] px-2.5 py-1.5 text-[11px]">
+          <span class="mono text-[9px] text-cyan-400 font-bold">${idx + 1}.</span>
+          <span class="font-semibold text-white">${_CHAIN_LABELS[key] || key}</span>
+          <button type="button" data-cdir="-1" data-cidx="${idx}" ${idx === 0 ? 'disabled' : ''} class="rack-mv text-slate-400 hover:text-white disabled:opacity-25 px-1">◀</button>
+          <button type="button" data-cdir="1" data-cidx="${idx}" ${idx === _modularChain.length - 1 ? 'disabled' : ''} class="rack-mv text-slate-400 hover:text-white disabled:opacity-25 px-1">▶</button>
+        </div>
+      `).join('');
+      box.querySelectorAll('.rack-mv').forEach(b => {
+        b.onclick = () => {
+          const i = parseInt(b.dataset.cidx, 10);
+          const d = parseInt(b.dataset.cdir, 10);
+          const j = i + d;
+          if (j < 0 || j >= _modularChain.length) return;
+          const tmp = _modularChain[i];
+          _modularChain[i] = _modularChain[j];
+          _modularChain[j] = tmp;
+          _renderModularRack();
+        };
+      });
+    }
+    _renderModularRack();
+
+    // 2. Batch Album / Beat Tape Mastering
+    let _batchFiles = [];
+    document.getElementById('inputBatchTracks')?.addEventListener('change', (e) => {
+      _batchFiles = Array.from(e.target.files || []);
+      const info = document.getElementById('batchQueueInfo');
+      const lbl = document.getElementById('batchQueueLabel');
+      if (info && lbl) {
+        info.classList.toggle('hidden', _batchFiles.length === 0);
+        lbl.textContent = `${_batchFiles.length} parça kuyrukta (${_batchFiles.map(f => f.name).slice(0, 3).join(', ')}${_batchFiles.length > 3 ? '...' : ''})`;
+      }
+    });
+    document.getElementById('btnRunBatchMaster')?.addEventListener('click', async () => {
+      if (_batchFiles.length < 2) { showToast('Toplu mastering için en az 2 parça seçin.'); return; }
+      const btn = document.getElementById('btnRunBatchMaster');
+      const orig = btn.textContent;
+      btn.disabled = true; btn.textContent = 'İşleniyor...';
+      try {
+        if (!state.backendSessionId) {
+          const sr = await fetch('/api/session/new', { method: 'POST' });
+          if (sr.ok) { const sd = await sr.json(); state.backendSessionId = sd.session_id; }
+        }
+        const fd = new FormData();
+        fd.append('session_id', state.backendSessionId || '');
+        fd.append('genre', state.genre);
+        fd.append('output_mode', state.outputMode);
+        _batchFiles.forEach(f => fd.append('files', f));
+        const res = await fetch('/api/batch_master', { method: 'POST', body: fd });
+        const d = await res.json();
+        if (!res.ok) throw new Error(d.detail || 'Toplu mastering başarısız.');
+        const resBox = document.getElementById('batchResultBox');
+        if (resBox) {
+          resBox.classList.remove('hidden');
+          resBox.innerHTML = d.tracks.map(t => `<div>✓ ${t.file}: <strong>${t.lufs} LUFS</strong> / ${t.tp} dBTP</div>`).join('')
+            + `<div class="pt-1"><a href="${d.batch_url}" class="underline font-bold text-cyan-300">Albüm ZIP Paketini İndir (${d.count} parça)</a></div>`;
+        }
+        showToast(`${d.count} parça aynı albüm standardında masterlandı!`);
+      } catch (err) {
+        showToast(err.message || 'Toplu mastering hatası.');
+      } finally {
+        btn.disabled = false; btn.textContent = orig;
+      }
+    });
+
+    // 3. Live Microphone Punch-In Recorder (Pure JS WAV Encoder)
+    let _micRecState = null;
+    function _encodeWavBlob(samples, sr) {
+      const buf = new ArrayBuffer(44 + samples.length * 2);
+      const view = new DataView(buf);
+      const ws = (off, s) => { for (let i = 0; i < s.length; i++) view.setUint8(off + i, s.charCodeAt(i)); };
+      ws(0, 'RIFF'); view.setUint32(4, 36 + samples.length * 2, true); ws(8, 'WAVE');
+      ws(12, 'fmt '); view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true);
+      view.setUint32(24, sr, true); view.setUint32(28, sr * 2, true); view.setUint16(32, 2, true); view.setUint16(34, 16, true);
+      ws(36, 'data'); view.setUint32(40, samples.length * 2, true);
+      let off = 44;
+      for (let i = 0; i < samples.length; i++, off += 2) {
+        const s = Math.max(-1, Math.min(1, samples[i]));
+        view.setInt16(off, s < 0 ? s * 0x8000 : s * 0x7FFF, true);
+      }
+      return new Blob([view], { type: 'audio/wav' });
+    }
+
+    document.getElementById('btnMicRecord')?.addEventListener('click', async () => {
+      const btn = document.getElementById('btnMicRecord');
+      const timerEl = document.getElementById('lblMicTimer');
+      if (!_micRecState) {
+        try {
+          const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+          const Ctx = window.AudioContext || window.webkitAudioContext;
+          const ctx = new Ctx();
+          const src = ctx.createMediaStreamSource(stream);
+          const proc = ctx.createScriptProcessor(4096, 1, 1);
+          const chunks = [];
+          proc.onaudioprocess = (ev) => { chunks.push(new Float32Array(ev.inputBuffer.getChannelData(0))); };
+          src.connect(proc); proc.connect(ctx.destination);
+          const t0 = Date.now();
+          const iv = setInterval(() => {
+            const sec = Math.floor((Date.now() - t0) / 1000);
+            if (timerEl) timerEl.textContent = `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`;
+          }, 250);
+          _micRecState = { stream, ctx, src, proc, chunks, iv };
+          btn.textContent = '■ Durdur ve Vokal Ekle';
+          btn.className = 'rounded-lg bg-rose-500 px-3.5 py-2 text-xs font-bold text-white animate-pulse';
+          timerEl?.classList.remove('hidden');
+        } catch (err) {
+          showToast('Mikrofon erişimi alınamadı: ' + (err.message || err));
+        }
+      } else {
+        const st = _micRecState; _micRecState = null;
+        clearInterval(st.iv);
+        st.proc.disconnect(); st.src.disconnect();
+        st.stream.getTracks().forEach(t => t.stop());
+        const sr = st.ctx.sampleRate || 48000;
+        await st.ctx.close();
+        btn.textContent = '● Kayıt Başlat';
+        btn.className = 'rounded-lg border border-rose-400/45 bg-rose-500/15 px-3.5 py-2 text-xs font-bold text-rose-200 hover:bg-rose-500/25 transition';
+        timerEl?.classList.add('hidden');
+
+        const total = st.chunks.reduce((a, b) => a + b.length, 0);
+        const merged = new Float32Array(total);
+        let pos = 0;
+        st.chunks.forEach(c => { merged.set(c, pos); pos += c.length; });
+        const wavBlob = _encodeWavBlob(merged, sr);
+        const file = new File([wavBlob], `Mic_Lead_Vocal_${Date.now().toString().slice(-4)}.wav`, { type: 'audio/wav' });
+        try {
+          if (!state.backendSessionId) {
+            const srRes = await fetch('/api/session/new', { method: 'POST' });
+            if (srRes.ok) { const sd = await srRes.json(); state.backendSessionId = sd.session_id; }
+          }
+          const fd = new FormData();
+          fd.append('session_id', state.backendSessionId);
+          fd.append('files', file);
+          const ep = state.stemsLoaded ? '/api/append_stem' : '/api/upload_stems';
+          const up = await fetch(ep, { method: 'POST', body: fd });
+          const ud = await up.json();
+          if (up.ok) {
+            state.uploadedFiles.push(file);
+            state.stems.push({
+              id: `mic_${Date.now()}`, name: file.name.replace(/\.wav$/, ''), role: 'vocal_lead',
+              locked: false, solo: false, mute: false, gainDb: 0.0, confidence: 1.0, grooveMs: 0.0, isHero: false,
+              shape: { sharpness: 0.5, weight: 0.35, texture: 0.4, brightness: 0.6, distance: 0.2 },
+              badges: ['Mic Punch-In', 'WAV'], log: 'Mikrofon kaydı Lead Vokal olarak eklendi.',
+            });
+            state.stemsLoaded = true;
+            if (ud.vocal_info) applyVocalPresenceUI(ud.vocal_info);
+            else applyVocalPresenceUI({ has_vocal_recording: true, vocal_stems: [file.name.replace(/\.wav$/, '')], vocal_loops_ignored: [] });
+            renderAll();
+            showToast('Mikrofon kaydı eklendi ve Vokal Stüdyosu açıldı!');
+          }
+        } catch (err) {
+          showToast('Kayıt yükleme hatası: ' + (err.message || err));
+        }
+      }
+    });
+
+    // 4. Cloud Project & Preset Sync (Supabase user_projects + LocalStorage fallback)
+    function _buildCurrentProjectSnapshot() {
+      return {
+        name: `${GENRES[state.genre]?.label || state.genre} (${state.bpm} BPM • ${state.key})`,
+        saved_at: new Date().toISOString(),
+        genre: state.genre, workflowMode: state.workflowMode, outputMode: state.outputMode,
+        bpm: state.bpm, key: state.key, macros: state.macros,
+        vocal_settings: getVocalSettingsPayload(),
+        chain_order: _modularChain.slice(),
+      };
+    }
+    function _applyProjectSnapshot(proj) {
+      if (!proj) return;
+      if (proj.genre && GENRES[proj.genre]) state.genre = proj.genre;
+      if (proj.workflowMode) state.workflowMode = proj.workflowMode;
+      if (proj.outputMode) state.outputMode = proj.outputMode;
+      if (proj.bpm) state.bpm = proj.bpm;
+      if (proj.key) state.key = proj.key;
+      if (proj.macros) state.macros = Object.assign({}, state.macros, proj.macros);
+      if (Array.isArray(proj.chain_order) && proj.chain_order.length === 5) { _modularChain = proj.chain_order.slice(); _renderModularRack(); }
+      if (proj.vocal_settings && proj.vocal_settings.melodyne_edits) _melodyneEdits = proj.vocal_settings.melodyne_edits;
+      renderAll();
+    }
+
+    document.getElementById('btnCloudSaveProj')?.addEventListener('click', async () => {
+      const snap = _buildCurrentProjectSnapshot();
+      try {
+        const arr = JSON.parse(localStorage.getItem('ds_cloud_projects_local') || '[]');
+        arr.unshift(snap);
+        localStorage.setItem('ds_cloud_projects_local', JSON.stringify(arr.slice(0, 15)));
+      } catch (_) {}
+      const cached = readAuthCache();
+      if (cached && cached.access_token && cached.user && cached.user.id) {
+        try {
+          const res = await fetch(`${SB_URL}/rest/v1/user_projects`, {
+            method: 'POST',
+            headers: { 'apikey': SB_KEY, 'Authorization': `Bearer ${cached.access_token}`, 'Content-Type': 'application/json', 'Prefer': 'return=minimal' },
+            body: JSON.stringify({ user_id: cached.user.id, project_name: snap.name, data: snap }),
+          });
+          if (res.ok) { showToast('Proje Supabase bulut hesabına kaydedildi!'); return; }
+        } catch (_) {}
+      }
+      showToast('Proje yerel yedek kasasına kaydedildi (Bulut senkronu için Supabase SQL tablosu gerekir).');
+    });
+
+    document.getElementById('btnCloudLoadProj')?.addEventListener('click', async () => {
+      const modal = document.getElementById('cloudProjModal');
+      const listEl = document.getElementById('cloudProjList');
+      if (!modal || !listEl) return;
+      modal.classList.remove('hidden'); modal.classList.add('flex');
+      listEl.innerHTML = '<div class="text-slate-400">Yükleniyor...</div>';
+      let items = [];
+      const cached = readAuthCache();
+      if (cached && cached.access_token && cached.user && cached.user.id) {
+        try {
+          const r = await fetch(`${SB_URL}/rest/v1/user_projects?user_id=eq.${encodeURIComponent(cached.user.id)}&select=id,project_name,data,created_at&order=created_at.desc&limit=15`, {
+            headers: { 'apikey': SB_KEY, 'Authorization': `Bearer ${cached.access_token}` },
+          });
+          if (r.ok) {
+            const rows = await r.json();
+            items = rows.map(row => Object.assign({ _source: 'Bulut' }, row.data || { name: row.project_name }));
+          }
+        } catch (_) {}
+      }
+      if (!items.length) {
+        try { items = JSON.parse(localStorage.getItem('ds_cloud_projects_local') || '[]').map(x => Object.assign({ _source: 'Yerel' }, x)); } catch (_) {}
+      }
+      if (!items.length) { listEl.innerHTML = '<div class="text-slate-500">Henüz kayıtlı proje yok.</div>'; return; }
+      listEl.innerHTML = items.map((it, idx) => `
+        <div class="flex items-center justify-between gap-2 rounded-lg bg-white/[0.04] border border-white/[0.08] p-2.5">
+          <div><div class="font-bold text-white">${it.name || 'Proje'}</div><div class="text-[10px] text-slate-400">${it._source} • ${(it.saved_at || '').slice(0, 16).replace('T', ' ')}</div></div>
+          <button type="button" data-cp="${idx}" class="cp-load ds-btn-primary rounded px-2.5 py-1 text-[11px] font-bold">Yükle</button>
+        </div>
+      `).join('');
+      listEl.querySelectorAll('.cp-load').forEach(b => {
+        b.onclick = () => {
+          _applyProjectSnapshot(items[parseInt(b.dataset.cp, 10)]);
+          modal.classList.add('hidden'); modal.classList.remove('flex');
+          showToast('Kayıtlı proje yüklendi!');
+        };
+      });
+    });
+    document.getElementById('btnCloseCloudModal')?.addEventListener('click', () => {
+      const m = document.getElementById('cloudProjModal'); m?.classList.add('hidden'); m?.classList.remove('flex');
+    });
+
+    document.getElementById('btnAbRaw')?.addEventListener('click', () => setMonitorAB('A'));
+    document.getElementById('btnAbMaster')?.addEventListener('click', () => setMonitorAB('B'));
+    document.querySelectorAll('.mon-btn').forEach(b => {
+      b.addEventListener('click', () => setMonitorEnvironment(b.dataset.mon));
+    });
+
+    function goToWizardStep(step) {
+      if (step === 'vocal') {
+        if (!state.stemsLoaded) {
+          showToast('Önce dosya yüklemelisin.');
+          step = 2;
+        } else if (!state.hasVocalRecording) {
+          showToast('Bu bölüm yalnızca gerçek vokal kaydı yüklendiğinde aktif olur (vocal loop ve vox kanalları enstrüman olarak işlenir).');
+          return;
+        } else {
+          state.wizardStep = 'vocal';
+        }
+      } else {
+        const target = Math.max(1, Math.min(5, step));
+        if (target >= 3 && !state.stemsLoaded) {
+          showToast('Sonraki adıma geçmek için lütfen önce stem veya stereo WAV/FLAC dosyası yükleyin!');
+          state.wizardStep = 2;
+        } else {
+          state.wizardStep = target;
+        }
       }
       if (state.wizardStep !== 4) stopArrPreview();
       if (state.wizardStep === 4) buildSmartArrangementPlan();
-      document.querySelectorAll('.wizard-step').forEach((el, idx) => {
-        el.classList.toggle('hidden', idx + 1 !== state.wizardStep);
+      document.querySelectorAll('.wizard-step').forEach((el) => {
+        if (state.wizardStep === 'vocal') {
+          el.classList.toggle('hidden', el.id !== 'wizardStepVocal');
+        } else {
+          el.classList.toggle('hidden', el.id !== `wizardStep${state.wizardStep}`);
+        }
       });
       document.querySelectorAll('[data-wiz-tab]').forEach(btn => {
-        const s = parseInt(btn.dataset.wizTab, 10);
+        const tabVal = btn.dataset.wizTab;
+        if (tabVal === 'vocal') {
+          const active = state.wizardStep === 'vocal';
+          btn.className = active
+            ? 'wiz-pill ds-wiz-active rounded-xl px-2 py-2 font-semibold transition'
+            : `wiz-pill ds-wiz-idle rounded-xl px-2 py-2 font-medium transition ${state.hasVocalRecording ? 'border-rose-400/40 text-rose-200' : 'opacity-45 cursor-not-allowed'}`;
+          return;
+        }
+        const s = parseInt(tabVal, 10);
+        const curNum = state.wizardStep === 'vocal' ? 3 : state.wizardStep;
         btn.className = s === state.wizardStep
           ? 'wiz-pill ds-wiz-active rounded-xl px-2 py-2 font-semibold transition'
-          : (s < state.wizardStep
+          : (s < curNum
             ? 'wiz-pill ds-wiz-done rounded-xl px-2 py-2 font-semibold transition'
             : 'wiz-pill ds-wiz-idle rounded-xl px-2 py-2 font-medium transition');
       });
-      document.getElementById('btnWizardPrev').disabled = state.wizardStep === 1;
-      document.getElementById('btnWizardNext').disabled = state.wizardStep === 5;
-      document.getElementById('wizardStepLabel').textContent = `Adım ${state.wizardStep} / 5`;
+      const numStep = state.wizardStep === 'vocal' ? 3 : state.wizardStep;
+      document.getElementById('btnWizardPrev').disabled = numStep === 1;
+      document.getElementById('btnWizardNext').disabled = numStep === 5;
+      document.getElementById('wizardStepLabel').textContent = state.wizardStep === 'vocal' ? 'Özel Vokal Stüdyosu' : `Adım ${numStep} / 5`;
       updateWizardSummary();
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
 
     document.getElementById('cardModeMasterOnly').onclick = () => setWorkflowMode('master_only');
     document.getElementById('cardModeMixMaster').onclick = () => setWorkflowMode('mix_master');
-    document.getElementById('btnWizardPrev').onclick = () => goToWizardStep(state.wizardStep - 1);
-    document.getElementById('btnWizardNext').onclick = () => goToWizardStep(state.wizardStep + 1);
+    document.getElementById('btnWizardPrev').onclick = () => goToWizardStep((state.wizardStep === 'vocal' ? 3 : state.wizardStep) - 1);
+    document.getElementById('btnWizardNext').onclick = () => goToWizardStep((state.wizardStep === 'vocal' ? 3 : state.wizardStep) + 1);
     document.querySelectorAll('[data-wiz-tab]').forEach(b => {
-      b.onclick = () => goToWizardStep(parseInt(b.dataset.wizTab, 10));
+      b.onclick = () => {
+        const v = b.dataset.wizTab;
+        goToWizardStep(v === 'vocal' ? 'vocal' : parseInt(v, 10));
+      };
     });
     document.getElementById('btnRefreshArrAI').onclick = () => { buildSmartArrangementPlan(); showToast('Aranje önerileri güncel kanal ayarlarına göre yenilendi.'); };
     document.getElementById('btnArrPlayToggle').onclick = () => { if (arrPreviewPlaying) stopArrPreview(); else startArrPreview(); };
@@ -3480,6 +5225,82 @@
     </div>
   </div>
 
+  <!-- Ortak Stüdyo Oturumu (Live Co-Lab Studio: Supabase Realtime + WebRTC) -->
+  <div id="colabModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/80 p-4 backdrop-blur-md">
+    <div class="ds-card w-full max-w-2xl p-5 space-y-4 max-h-[90vh] overflow-y-auto">
+      <div class="flex items-center justify-between border-b border-white/[0.06] pb-3">
+        <div>
+          <h3 class="text-sm font-bold text-white flex items-center gap-2">
+            Ortak Stüdyo Oturumu (Live Co-Lab)
+            <span id="colabStatusBadge" class="rounded-full border border-slate-600 bg-slate-800 px-2 py-0.5 text-[10px] font-semibold text-slate-300">Bağlı Değil</span>
+          </h3>
+          <p class="text-[11px] text-slate-400">Prodüktör ve vokalist aynı anda senkronize dinler, makro/vokal ayarı paylaşır ve WebRTC ile canlı konuşur.</p>
+        </div>
+        <button id="btnCloseColabModal" type="button" class="ds-btn-ghost rounded-lg px-2.5 py-1 text-xs">✕</button>
+      </div>
+
+      <!-- Oda Oluştur / Katıl -->
+      <div class="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end ds-subcard p-3">
+        <div class="sm:col-span-4">
+          <label class="block text-[10px] uppercase tracking-wider text-slate-400 mb-1">Oda Kodu</label>
+          <div class="flex gap-1.5">
+            <input id="inpColabRoomCode" type="text" placeholder="DS-4829" class="w-full rounded-lg border border-white/10 bg-[#05070b] px-2.5 py-1.5 mono text-xs text-white uppercase" />
+            <button id="btnColabCopyCode" type="button" class="ds-btn-ghost rounded-lg px-2 py-1 text-[10px]" title="Kodu Kopyala">Kopyala</button>
+          </div>
+        </div>
+        <div class="sm:col-span-4">
+          <label class="block text-[10px] uppercase tracking-wider text-slate-400 mb-1">Rolün</label>
+          <select id="selColabRole" class="w-full rounded-lg border border-white/10 bg-[#05070b] px-2.5 py-1.5 text-xs text-white">
+            <option value="Prodüktör (Host)">Prodüktör (Host)</option>
+            <option value="Vokalist / Konuk">Vokalist / Konuk</option>
+            <option value="Mix Mühendisi">Mix Mühendisi</option>
+          </select>
+        </div>
+        <div class="sm:col-span-4 flex gap-1.5">
+          <button id="btnColabCreate" type="button" class="ds-btn-primary flex-1 rounded-lg py-1.5 text-xs font-bold">Oda Kur</button>
+          <button id="btnColabJoin" type="button" class="rounded-lg border border-cyan-400/40 bg-cyan-500/15 px-3 py-1.5 text-xs font-bold text-cyan-200 hover:bg-cyan-500/25 transition">Katıl</button>
+          <button id="btnColabLeave" type="button" class="hidden rounded-lg border border-rose-500/40 bg-rose-500/15 px-3 py-1.5 text-xs font-bold text-rose-200">Ayrıl</button>
+        </div>
+      </div>
+
+      <!-- Senkronizasyon & WebRTC Talkback -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div class="ds-subcard p-3 space-y-2 text-[11px]">
+          <div class="font-bold text-white">Canlı Senkronizasyon</div>
+          <label class="flex items-center gap-2 text-slate-300 cursor-pointer"><input id="chkColabSyncPlay" type="checkbox" checked class="accent-cyan-400" /> Play / Pause / Seek Senkronize Et</label>
+          <label class="flex items-center gap-2 text-slate-300 cursor-pointer"><input id="chkColabSyncMacros" type="checkbox" checked class="accent-[#7c5cff]" /> Makro &amp; Ton Ayarlarını Paylaş</label>
+          <div class="pt-1 text-[10px] text-slate-400">Aktif Katılımcılar: <span id="colabMembersTxt" class="text-cyan-300 font-semibold">—</span></div>
+        </div>
+        <div class="ds-subcard p-3 space-y-2 text-[11px]">
+          <div class="flex items-center justify-between">
+            <span class="font-bold text-white">WebRTC Talkback (Sesli İletişim)</span>
+            <span id="colabRtcState" class="mono text-[10px] text-slate-400">Hazır</span>
+          </div>
+          <div class="flex gap-2">
+            <button id="btnColabStartVoice" type="button" class="flex-1 rounded-lg border border-emerald-400/40 bg-emerald-500/15 py-1.5 text-xs font-bold text-emerald-200 hover:bg-emerald-500/25 transition">Mikrofonu Aç &amp; Bağlan</button>
+            <button id="btnColabMuteVoice" type="button" class="hidden ds-btn-ghost rounded-lg px-3 py-1.5 text-xs font-semibold">Sustur</button>
+          </div>
+          <audio id="colabRemoteAudio" autoplay playsinline class="hidden"></audio>
+        </div>
+      </div>
+
+      <!-- Zaman Damgalı Stüdyo Sohbeti & Revizyon Notları -->
+      <div class="ds-subcard p-3 space-y-2">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-bold text-white">Stüdyo Sohbeti &amp; Zaman Damgalı Notlar</span>
+          <span class="text-[10px] text-slate-400">Zaman damgasına tıklayarak o saniyeye atla</span>
+        </div>
+        <div id="colabChatLog" class="h-36 overflow-y-auto space-y-1.5 rounded-lg bg-[#04060a] border border-white/[0.05] p-2.5 text-[11px] text-slate-300">
+          <div class="text-slate-500">Odaya bağlandığınızda tüm mesajlar ve revizyon notları anlık olarak görünür.</div>
+        </div>
+        <div class="flex gap-2">
+          <input id="inpColabChat" type="text" placeholder="Örn: Nakaratta vokal biraz daha önde olsun..." class="flex-1 rounded-lg border border-white/10 bg-[#05070b] px-3 py-1.5 text-xs text-white placeholder-slate-500" />
+          <button id="btnColabSendChat" type="button" class="ds-btn-primary rounded-lg px-4 py-1.5 text-xs font-bold">Gönder</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Upgrade / Subscription Modal (Free vs Monthly Pro vs Yearly Pro) -->
   <div id="upgradeModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
     <div class="w-full max-w-3xl rounded-2xl border border-slate-700 bg-[#111520] p-5 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
@@ -3544,6 +5365,25 @@
           </div>
           <button id="btnCheckoutYearly" type="button" class="w-full rounded-xl bg-gradient-to-r from-amber-500 to-fuchsia-500 py-2.5 text-xs font-extrabold text-slate-950 hover:from-amber-400 hover:to-fuchsia-400">Yıllık Pro'ya Geç ★</button>
         </div>
+      </div>
+
+      <!-- Ödeme Sağlayıcısı (iyzico / Stripe) & Lisans Anahtarı Aktivasyonu -->
+      <div class="rounded-xl border border-slate-700/80 bg-slate-900/70 p-3.5 space-y-3 text-xs">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <span class="font-bold text-slate-200">Ödeme Altyapısı:</span>
+            <select id="selBillingProvider" class="rounded-lg border border-white/15 bg-[#05070b] px-2.5 py-1 text-[11px] text-white">
+              <option value="iyzico">iyzico (Türkiye / TL)</option>
+              <option value="stripe">Stripe (Global / Kart)</option>
+            </select>
+          </div>
+          <span class="text-[10px] text-slate-400">Ödeme sonrası webhook ile Pro plan &amp; lisans anahtarı otomatik tanımlanır.</span>
+        </div>
+        <div class="flex flex-wrap items-center gap-2 border-t border-white/[0.06] pt-2.5">
+          <input id="inpLicenseKey" type="text" placeholder="Lisans Anahtarı (örn. DS-PRO-A1B2C3D4)" class="flex-1 min-w-[200px] rounded-lg border border-white/10 bg-[#05070b] px-3 py-1.5 text-xs text-white placeholder-slate-500 uppercase" />
+          <button id="btnActivateLicense" type="button" class="rounded-lg border border-emerald-400/40 bg-emerald-500/15 px-3.5 py-1.5 text-xs font-bold text-emerald-200 hover:bg-emerald-500/25 transition">Lisansı Aktifleştir</button>
+        </div>
+        <div id="billingStatusMsg" class="hidden rounded-lg border border-cyan-500/30 bg-cyan-500/10 px-3 py-1.5 text-[11px] text-cyan-200"></div>
       </div>
     </div>
   </div>
@@ -3707,7 +5547,7 @@
       }
     }
 
-    async function fetchPlanFast(uid, accessToken, timeoutMs = 4500) {
+    async function fetchPlanFast(uid, accessToken, timeoutMs = 3500) {
       if (!uid || !accessToken) return null;
       const ctrl = new AbortController();
       const t = setTimeout(() => ctrl.abort(), timeoutMs);
@@ -3731,7 +5571,7 @@
     async function refreshSessionToken(refreshToken) {
       if (!refreshToken) return null;
       const ctrl = new AbortController();
-      const t = setTimeout(() => ctrl.abort(), 6000);
+      const t = setTimeout(() => ctrl.abort(), 3500);
       try {
         const res = await fetch(`${SB_URL}/auth/v1/token?grant_type=refresh_token`, {
           method: 'POST',
@@ -3749,14 +5589,19 @@
     }
 
     async function syncSessionToLocal(payload) {
+      const ctrl = new AbortController();
+      const t = setTimeout(() => ctrl.abort(), 3500);
       try {
         const res = await fetch('/api/auth/sync_session', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload),
+          signal: ctrl.signal,
         });
         if (res.ok) return await res.json();
-      } catch (_) {}
+      } catch (_) {} finally {
+        clearTimeout(t);
+      }
       return null;
     }
 
@@ -3769,7 +5614,7 @@
           applyPlanUI();
         }
 
-        // Silent token refresh if near/past expiry
+        // Silent token refresh if near/past expiry (max 3.5s)
         const nowSec = Math.floor(Date.now() / 1000);
         if (cachedObj && cachedObj.refresh_token && cachedObj.expires_at && nowSec >= (cachedObj.expires_at - 180)) {
           const ref = await refreshSessionToken(cachedObj.refresh_token);
@@ -3783,7 +5628,7 @@
         }
 
         if (cachedObj && cachedObj.access_token && cachedObj.user && cachedObj.user.id) {
-          let planRes = await fetchPlanFast(cachedObj.user.id, cachedObj.access_token, 7000);
+          let planRes = await fetchPlanFast(cachedObj.user.id, cachedObj.access_token, 3500);
           if (planRes && planRes.unauthorized && cachedObj.refresh_token) {
             const ref = await refreshSessionToken(cachedObj.refresh_token);
             if (ref && ref.access_token) {
@@ -3791,7 +5636,7 @@
               cachedObj.refresh_token = ref.refresh_token || cachedObj.refresh_token;
               cachedObj.expires_at = ref.expires_at || (nowSec + (ref.expires_in || 3600));
               writeAuthCache(cachedObj);
-              planRes = await fetchPlanFast(cachedObj.user.id, cachedObj.access_token, 7000);
+              planRes = await fetchPlanFast(cachedObj.user.id, cachedObj.access_token, 3500);
             }
           }
           if (planRes && planRes.plan) {
@@ -3803,30 +5648,38 @@
         }
 
         if (cachedObj && cachedObj.access_token && (forceOnline || !authState._syncedOnce)) {
-          const st = await syncSessionToLocal(cachedObj);
-          if (st) {
-            // Yerel sunucu henuz guncel plani almadiysa Chrome'daki guncel plani koru
-            if (cachedObj.plan && cachedObj.plan !== 'free' && st.plan === 'free') {
-              st.plan = cachedObj.plan;
-              st.is_pro = true;
-              st.enforce_limits = false;
-            }
-            authState = st;
-            authState._loaded = true;
-            authState._syncedOnce = true;
-            applyPlanUI();
-          }
+          authState._syncedOnce = true;
+          // Yerel sunucu senkronizasyonunu arayuzu bekletmeden arka planda calistir
+          void syncSessionToLocal(cachedObj);
         } else if (!cachedObj) {
+          const ctrl = new AbortController();
+          const t = setTimeout(() => ctrl.abort(), 3500);
           try {
-            const res = await fetch('/api/auth/status', { cache: 'no-store' });
+            const url = forceOnline ? '/api/auth/status?refresh=1' : '/api/auth/status';
+            const res = await fetch(url, { cache: 'no-store', signal: ctrl.signal });
             if (res.ok) {
               authState = await res.json();
               authState._loaded = true;
               applyPlanUI();
+              // Yerel oturum var ama plan free gorunuyorsa bir kez canli kontrol yap
+              if (!forceOnline && authState.logged_in && !authState.is_pro) {
+                const ctrl2 = new AbortController();
+                const t2 = setTimeout(() => ctrl2.abort(), 3500);
+                try {
+                  const res2 = await fetch('/api/auth/status?refresh=1', { cache: 'no-store', signal: ctrl2.signal });
+                  if (res2.ok) {
+                    authState = await res2.json();
+                    authState._loaded = true;
+                    applyPlanUI();
+                  }
+                } catch (_) {} finally { clearTimeout(t2); }
+              }
             } else {
               enforceAuthGate();
             }
-          } catch (_) {}
+          } catch (_) {} finally {
+            clearTimeout(t);
+          }
         }
       } catch (_) {}
     }
@@ -3946,7 +5799,7 @@
           // Background non-blocking parallel plan check + local server sync
           const uid = (sbData.user && sbData.user.id) || '';
           Promise.allSettled([
-            fetchPlanFast(uid, sbData.access_token, 7000),
+            fetchPlanFast(uid, sbData.access_token, 3500),
             syncSessionToLocal(sessionPayload),
           ]).then(async ([planOut]) => {
             if (planOut.status === 'fulfilled' && planOut.value && planOut.value.plan) {
@@ -3997,20 +5850,59 @@
         if (typeof showToast === 'function') showToast(authState.is_pro ? 'Pro plan aktif edildi!' : 'Plan durumu güncellendi.');
       };
 
-      document.getElementById('btnCheckoutMonthly').onclick = () => {
-        if (authState.checkout_monthly_url) {
-          window.open(authState.checkout_monthly_url, '_blank');
-        } else {
-          showToast('Aylık Pro ödeme bağlantısı henüz tanımlanmadı (auth_config.json).');
+      async function _startBillingCheckout(plan) {
+        const provider = document.getElementById('selBillingProvider')?.value || 'iyzico';
+        const msgBox = document.getElementById('billingStatusMsg');
+        try {
+          const r = await fetch('/api/billing/checkout', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ provider, plan, email: authState.email || '' })
+          });
+          const d = await r.json();
+          if (d.checkout_url) {
+            window.open(d.checkout_url, '_blank');
+            if (msgBox) { msgBox.textContent = `${provider.toUpperCase()} ödeme sayfası açıldı (${d.amount_display}). Ödeme tamamlandığında planınız otomatik açılacaktır.`; msgBox.classList.remove('hidden'); }
+          } else {
+            // Sandbox instant webhook verification
+            const wr = await fetch('/api/billing/webhook', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ provider, plan, checkout_id: d.checkout_id, sandbox_verify: '1' })
+            });
+            const wd = await wr.json();
+            if (wr.ok && wd.status === 'upgraded') {
+              authState.plan = wd.plan; authState.is_pro = true; authState.enforce_limits = false;
+              enforceAuthGate();
+              if (msgBox) { msgBox.textContent = `✓ ${provider.toUpperCase()} ödemesi doğrulandı! Lisans Anahtarınız: ${wd.license_key}`; msgBox.classList.remove('hidden'); }
+              showToast('Pro Plan aktif edildi!');
+            }
+          }
+        } catch (e) {
+          showToast('Ödeme oturumu başlatılamadı.');
         }
-      };
-      document.getElementById('btnCheckoutYearly').onclick = () => {
-        if (authState.checkout_yearly_url) {
-          window.open(authState.checkout_yearly_url, '_blank');
+      }
+      document.getElementById('btnCheckoutMonthly').onclick = () => _startBillingCheckout('pro_monthly');
+      document.getElementById('btnCheckoutYearly').onclick = () => _startBillingCheckout('pro_yearly');
+      document.getElementById('btnActivateLicense')?.addEventListener('click', async () => {
+        const key = (document.getElementById('inpLicenseKey')?.value || '').trim();
+        const msgBox = document.getElementById('billingStatusMsg');
+        if (!key) { showToast('Lütfen lisans anahtarını girin.'); return; }
+        const r = await fetch('/api/billing/activate_license', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ license_key: key })
+        });
+        const d = await r.json();
+        if (r.ok && d.status === 'activated') {
+          authState = { ...authState, ...(d.auth || {}), plan: d.plan, is_pro: true, enforce_limits: false };
+          enforceAuthGate();
+          if (msgBox) { msgBox.textContent = `✓ Lisans doğrulandı (${d.plan}). Tüm Pro özellikler açıldı!`; msgBox.classList.remove('hidden'); }
+          showToast('Lisans anahtarı aktif edildi!');
         } else {
-          showToast('Yıllık Pro ödeme bağlantısı henüz tanımlanmadı (auth_config.json).');
+          if (msgBox) { msgBox.textContent = d.detail || 'Geçersiz lisans anahtarı.'; msgBox.classList.remove('hidden'); }
         }
-      };
+      });
 
       enforceAuthGate();
       const selMp3 = document.getElementById('selMp3Bitrate');
@@ -4102,6 +5994,265 @@
       setTimeout(pollUpdates, 1200);
       setTimeout(pollUpdates, 4500);
     })();
+
+    // === ORTAK STÜDYO OTURUMU (Supabase Realtime Broadcast + WebRTC + Local Fallback) ===
+    const _colab = {
+      connected: false,
+      roomCode: '',
+      clientId: 'ds_' + Math.random().toString(36).slice(2, 9),
+      role: 'Prodüktör (Host)',
+      ws: null,
+      hbTimer: null,
+      pollTimer: null,
+      lastPollTs: 0,
+      refId: 1,
+      applyingRemote: false,
+      members: new Set(),
+      pc: null,
+      localStream: null,
+      muted: false,
+    };
+
+    function _colabUiUpdate() {
+      const badge = document.getElementById('colabStatusBadge');
+      const dot = document.getElementById('colabHdrDot');
+      const btnLeave = document.getElementById('btnColabLeave');
+      const memTxt = document.getElementById('colabMembersTxt');
+      if (badge) {
+        badge.textContent = _colab.connected ? `Bağlı: ${_colab.roomCode}` : 'Bağlı Değil';
+        badge.className = _colab.connected
+          ? 'rounded-full border border-emerald-400/40 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-300'
+          : 'rounded-full border border-slate-600 bg-slate-800 px-2 py-0.5 text-[10px] font-semibold text-slate-300';
+      }
+      if (dot) dot.className = _colab.connected ? 'h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse' : 'h-1.5 w-1.5 rounded-full bg-slate-500';
+      if (btnLeave) btnLeave.classList.toggle('hidden', !_colab.connected);
+      if (memTxt) memTxt.textContent = _colab.members.size ? Array.from(_colab.members).join(', ') : '—';
+    }
+
+    function _colabAppendChat(sender, text, timeSec) {
+      const box = document.getElementById('colabChatLog');
+      if (!box) return;
+      const div = document.createElement('div');
+      const mm = Math.floor((timeSec || 0) / 60);
+      const ss = String(Math.floor((timeSec || 0) % 60)).padStart(2, '0');
+      const tsBtn = `<button type="button" data-cseek="${Number(timeSec || 0).toFixed(1)}" class="colab-seek mono text-[10px] text-cyan-400 hover:underline mr-1">[${mm}:${ss}]</button>`;
+      div.innerHTML = `${tsBtn}<span class="font-bold text-white">${String(sender).replace(/</g, '&lt;')}:</span> <span class="text-slate-300">${String(text).replace(/</g, '&lt;')}</span>`;
+      box.appendChild(div);
+      box.scrollTop = box.scrollHeight;
+      div.querySelector('.colab-seek')?.addEventListener('click', (e) => {
+        const t = parseFloat(e.currentTarget.dataset.cseek || '0');
+        const p = document.getElementById('mixPreviewPlayer');
+        if (p && p.src) { p.currentTime = t; }
+      });
+    }
+
+    async function _colabBroadcast(kind, data) {
+      if (!_colab.connected) return;
+      const payload = { senderId: _colab.clientId, sender: _colab.role, kind, data };
+      if (_colab.ws && _colab.ws.readyState === 1) {
+        _colab.ws.send(JSON.stringify({
+          topic: `realtime:ds_studio_${_colab.roomCode}`,
+          event: 'broadcast',
+          payload: { type: 'broadcast', event: 'studio_msg', payload },
+          ref: String(++_colab.refId)
+        }));
+      }
+      if (location.protocol.startsWith('http')) {
+        fetch('/api/colab/room', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ code: _colab.roomCode, member: _colab.role, event: payload })
+        }).catch(() => {});
+      }
+    }
+
+    async function _colabHandleIncoming(msg) {
+      if (!msg || msg.senderId === _colab.clientId) return;
+      if (msg.sender) { _colab.members.add(msg.sender); _colabUiUpdate(); }
+      const p = document.getElementById('mixPreviewPlayer');
+      if (msg.kind === 'join') {
+        _colabAppendChat('Sistem', `${msg.sender} odaya katıldı.`, 0);
+      } else if (msg.kind === 'chat') {
+        _colabAppendChat(msg.sender, msg.data?.text || '', msg.data?.time || 0);
+      } else if (msg.kind === 'transport' && document.getElementById('chkColabSyncPlay')?.checked && p && p.src) {
+        _colab.applyingRemote = true;
+        try {
+          if (typeof msg.data?.time === 'number' && Math.abs(p.currentTime - msg.data.time) > 0.35) p.currentTime = msg.data.time;
+          if (msg.data?.action === 'play' && p.paused) await p.play().catch(() => {});
+          if (msg.data?.action === 'pause' && !p.paused) p.pause();
+        } finally {
+          setTimeout(() => { _colab.applyingRemote = false; }, 180);
+        }
+      } else if (msg.kind === 'macros' && document.getElementById('chkColabSyncMacros')?.checked && msg.data?.macros) {
+        Object.assign(state.macros, msg.data.macros);
+        if (typeof updateMetricsAndVisuals === 'function') updateMetricsAndVisuals();
+      } else if (msg.kind === 'webrtc') {
+        await _colabHandleRtcSignal(msg.data);
+      }
+    }
+
+    function _colabConnect(code) {
+      _colabDisconnect();
+      _colab.roomCode = code.toUpperCase();
+      _colab.role = document.getElementById('selColabRole')?.value || 'Prodüktör (Host)';
+      _colab.connected = true;
+      _colab.members = new Set([_colab.role]);
+      _colabUiUpdate();
+      document.getElementById('colabChatLog').innerHTML = '';
+      _colabAppendChat('Sistem', `${_colab.roomCode} odasına bağlanıldı.`, 0);
+
+      const wsUrl = SB_URL.replace('https://', 'wss://') + `/realtime/v1/websocket?apikey=${encodeURIComponent(SB_KEY)}&vsn=1.0.0`;
+      try {
+        const ws = new WebSocket(wsUrl);
+        _colab.ws = ws;
+        ws.onopen = () => {
+          ws.send(JSON.stringify({
+            topic: `realtime:ds_studio_${_colab.roomCode}`,
+            event: 'phx_join',
+            payload: { config: { broadcast: { self: false } } },
+            ref: String(++_colab.refId)
+          }));
+          _colab.hbTimer = setInterval(() => {
+            if (ws.readyState === 1) ws.send(JSON.stringify({ topic: 'phoenix', event: 'heartbeat', payload: {}, ref: String(++_colab.refId) }));
+          }, 25000);
+          setTimeout(() => _colabBroadcast('join', {}), 300);
+        };
+        ws.onmessage = (ev) => {
+          try {
+            const pkt = JSON.parse(ev.data);
+            if (pkt.event === 'broadcast' && pkt.payload?.payload) _colabHandleIncoming(pkt.payload.payload);
+          } catch (_) {}
+        };
+      } catch (_) {}
+
+      // Yerel / LAN fallback polling
+      if (location.protocol.startsWith('http')) {
+        _colab.pollTimer = setInterval(async () => {
+          if (!_colab.connected) return;
+          try {
+            const r = await fetch(`/api/colab/room?code=${encodeURIComponent(_colab.roomCode)}`);
+            if (!r.ok) return;
+            const d = await r.json();
+            (d.members || []).forEach(m => _colab.members.add(m));
+            for (const ev of (d.events || [])) {
+              if ((ev.ts || 0) > _colab.lastPollTs) {
+                _colab.lastPollTs = ev.ts;
+                await _colabHandleIncoming(ev);
+              }
+            }
+            _colabUiUpdate();
+          } catch (_) {}
+        }, 1600);
+      }
+    }
+
+    function _colabDisconnect() {
+      _colab.connected = false;
+      if (_colab.hbTimer) { clearInterval(_colab.hbTimer); _colab.hbTimer = null; }
+      if (_colab.pollTimer) { clearInterval(_colab.pollTimer); _colab.pollTimer = null; }
+      if (_colab.ws) { try { _colab.ws.close(); } catch (_) {} _colab.ws = null; }
+      if (_colab.pc) { try { _colab.pc.close(); } catch (_) {} _colab.pc = null; }
+      if (_colab.localStream) { _colab.localStream.getTracks().forEach(t => t.stop()); _colab.localStream = null; }
+      _colab.members.clear();
+      _colabUiUpdate();
+    }
+
+    async function _colabEnsurePc() {
+      if (_colab.pc) return _colab.pc;
+      const pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] });
+      pc.onicecandidate = (e) => { if (e.candidate) _colabBroadcast('webrtc', { ice: e.candidate }); };
+      pc.ontrack = (e) => {
+        const aud = document.getElementById('colabRemoteAudio');
+        if (aud && e.streams[0]) { aud.srcObject = e.streams[0]; aud.play().catch(() => {}); }
+        const st = document.getElementById('colabRtcState');
+        if (st) st.textContent = 'Canlı Ses Bağlı';
+      };
+      if (_colab.localStream) _colab.localStream.getTracks().forEach(tr => pc.addTrack(tr, _colab.localStream));
+      _colab.pc = pc;
+      return pc;
+    }
+
+    async function _colabHandleRtcSignal(sig) {
+      if (!sig) return;
+      const pc = await _colabEnsurePc();
+      if (sig.offer) {
+        await pc.setRemoteDescription(new RTCSessionDescription(sig.offer));
+        const ans = await pc.createAnswer();
+        await pc.setLocalDescription(ans);
+        _colabBroadcast('webrtc', { answer: ans });
+      } else if (sig.answer) {
+        await pc.setRemoteDescription(new RTCSessionDescription(sig.answer));
+      } else if (sig.ice) {
+        await pc.addIceCandidate(new RTCIceCandidate(sig.ice)).catch(() => {});
+      }
+    }
+
+    document.getElementById('btnOpenColabModal')?.addEventListener('click', () => {
+      const m = document.getElementById('colabModal');
+      m.classList.remove('hidden'); m.classList.add('flex');
+    });
+    document.getElementById('btnCloseColabModal')?.addEventListener('click', () => {
+      const m = document.getElementById('colabModal');
+      m.classList.add('hidden'); m.classList.remove('flex');
+    });
+    document.getElementById('btnColabCreate')?.addEventListener('click', () => {
+      const code = 'DS-' + Math.floor(1000 + Math.random() * 9000);
+      document.getElementById('inpColabRoomCode').value = code;
+      _colabConnect(code);
+      showToast(`Canlı Stüdyo odası kuruldu: ${code}`);
+    });
+    document.getElementById('btnColabJoin')?.addEventListener('click', () => {
+      const code = (document.getElementById('inpColabRoomCode')?.value || '').trim().toUpperCase();
+      if (!code) { showToast('Lütfen oda kodunu girin.'); return; }
+      _colabConnect(code);
+      showToast(`${code} odasına katılındı.`);
+    });
+    document.getElementById('btnColabLeave')?.addEventListener('click', () => {
+      _colabDisconnect();
+      showToast('Ortak stüdyo oturumundan ayrıldınız.');
+    });
+    document.getElementById('btnColabCopyCode')?.addEventListener('click', () => {
+      const code = document.getElementById('inpColabRoomCode')?.value || _colab.roomCode;
+      if (code && navigator.clipboard) { navigator.clipboard.writeText(code); showToast(`Oda kodu kopyalandı: ${code}`); }
+    });
+    document.getElementById('btnColabSendChat')?.addEventListener('click', () => {
+      const inp = document.getElementById('inpColabChat');
+      const txt = (inp?.value || '').trim();
+      if (!txt) return;
+      const p = document.getElementById('mixPreviewPlayer');
+      const t = p ? p.currentTime : 0;
+      _colabAppendChat(_colab.role, txt, t);
+      _colabBroadcast('chat', { text: txt, time: t });
+      inp.value = '';
+    });
+    document.getElementById('btnColabStartVoice')?.addEventListener('click', async () => {
+      if (!_colab.connected) { showToast('Önce bir odaya bağlanın.'); return; }
+      try {
+        _colab.localStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        const pc = await _colabEnsurePc();
+        const offer = await pc.createOffer();
+        await pc.setLocalDescription(offer);
+        _colabBroadcast('webrtc', { offer });
+        document.getElementById('colabRtcState').textContent = 'Mikrofon Açık';
+        document.getElementById('btnColabMuteVoice')?.classList.remove('hidden');
+      } catch (_) {
+        showToast('Mikrofon izni alınamadı.');
+      }
+    });
+    document.getElementById('btnColabMuteVoice')?.addEventListener('click', (e) => {
+      if (!_colab.localStream) return;
+      _colab.muted = !_colab.muted;
+      _colab.localStream.getAudioTracks().forEach(t => { t.enabled = !_colab.muted; });
+      e.currentTarget.textContent = _colab.muted ? 'Sesi Aç' : 'Sustur';
+    });
+
+    // Transport sync hook on mixPreviewPlayer
+    const _colabPlayer = document.getElementById('mixPreviewPlayer');
+    if (_colabPlayer) {
+      _colabPlayer.addEventListener('play', () => { if (_colab.connected && !_colab.applyingRemote) _colabBroadcast('transport', { action: 'play', time: _colabPlayer.currentTime }); });
+      _colabPlayer.addEventListener('pause', () => { if (_colab.connected && !_colab.applyingRemote) _colabBroadcast('transport', { action: 'pause', time: _colabPlayer.currentTime }); });
+      _colabPlayer.addEventListener('seeked', () => { if (_colab.connected && !_colab.applyingRemote) _colabBroadcast('transport', { action: _colabPlayer.paused ? 'pause' : 'play', time: _colabPlayer.currentTime }); });
+    }
   </script>
 </body>
 </html>
