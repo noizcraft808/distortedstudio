@@ -82,6 +82,7 @@ from dsp import (
     transient_sustain_split_process,
     dynamic_subsonic_filter,
     extract_hook_preview,
+    compute_k_weighted_lufs,
     gain_stage_stems,
     generate_three_characters,
     key_aware_resonance_check,

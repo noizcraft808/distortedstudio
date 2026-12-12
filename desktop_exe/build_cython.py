@@ -10,39 +10,55 @@ from setuptools import Extension, setup
 from Cython.Build import cythonize
 
 
-def main() -> None:
-    targets = [p for p in sorted(glob.glob(os.path.join("dsp", "*.py"))) if not p.endswith("__init__.py")]
-    targets.append(os.path.join("mobile_pydroid", "pydroid_app.py"))
-
-    exts = []
-    for p in targets:
-        mod_name = p[:-3].replace("/", ".").replace("\\", ".")
-        exts.append(Extension(mod_name, [p]))
-
+def _compile_one(path: str) -> bool:
+    mod_name = path[:-3].replace("/", ".").replace("\\", ".")
+    ext = Extension(mod_name, [path])
     setup(
         name="distorted_core",
         packages=[],
         py_modules=[],
         ext_modules=cythonize(
-            exts,
+            [ext],
             compiler_directives={"language_level": "3", "annotation_typing": False},
         ),
         script_args=["build_ext", "--inplace"],
     )
-
     compiled_ext = ".pyd" if sys.platform.startswith("win") else ".so"
-    for p in targets:
-        stem = p[:-3]
-        built = glob.glob(stem + "*" + compiled_ext)
-        if not built:
-            raise RuntimeError(f"Cython build missing binary for {p}")
-        if os.path.exists(p):
-            os.remove(p)
-        c_file = stem + ".c"
-        if os.path.exists(c_file):
-            os.remove(c_file)
+    stem = path[:-3]
+    built = glob.glob(stem + "*" + compiled_ext)
+    if not built:
+        return False
+    if os.path.exists(path):
+        os.remove(path)
+    c_file = stem + ".c"
+    if os.path.exists(c_file):
+        os.remove(c_file)
+    return True
 
-    print(f"Cython native C++ compilation succeeded for {len(targets)} modules.")
+
+def main() -> None:
+    targets = [p for p in sorted(glob.glob(os.path.join("dsp", "*.py"))) if not p.endswith("__init__.py")]
+    targets.append(os.path.join("mobile_pydroid", "pydroid_app.py"))
+
+    critical = {
+        os.path.join("dsp", "security_shield.py"),
+        os.path.join("mobile_pydroid", "pydroid_app.py"),
+    }
+
+    compiled_count = 0
+    for p in targets:
+        try:
+            ok = _compile_one(p)
+            if ok:
+                compiled_count += 1
+            elif p in critical:
+                raise RuntimeError(f"Critical module failed Cython compilation: {p}")
+        except Exception as exc:
+            print(f"[WARN] Cython skipped {p}: {exc}")
+            if p in critical:
+                raise
+
+    print(f"Cython native C++ compilation succeeded for {compiled_count}/{len(targets)} modules.")
 
 
 if __name__ == "__main__":
