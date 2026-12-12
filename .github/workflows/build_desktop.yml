@@ -1,0 +1,164 @@
+name: Build Distorted Studio Desktop (Cython C++ + Code Signing)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+    tags: [ "v*" ]
+
+jobs:
+  build-windows-setup:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies & Cython
+        run: |
+          python -m pip install --upgrade pip setuptools wheel
+          pip install numpy scipy imageio-ffmpeg pywebview cryptography pillow cython pyinstaller
+      - name: Compile Core Modules to C++ Native (.pyd) with Cython
+        run: python desktop_exe/build_cython.py
+      - name: Package Standalone Bundle
+        run: |
+          pyinstaller --noconfirm --onedir --windowed --name DistortedStudio `
+            --icon "desktop_exe/distorted_studio.ico" `
+            --paths "." `
+            --paths "mobile_pydroid" `
+            --hidden-import mobile_pydroid.pydroid_app `
+            --hidden-import pydroid_app `
+            --collect-submodules dsp `
+            --collect-all cryptography `
+            --collect-all imageio_ffmpeg `
+            --add-data "templates;templates" `
+            --add-data "version.json;." `
+            --add-data "auth_config.json;." `
+            desktop_exe/desktop_app.py
+      - name: Sign Windows Binary (Code Signing Certificate)
+        env:
+          WINDOWS_PFX_BASE64: ${{ secrets.WINDOWS_PFX_BASE64 }}
+          WINDOWS_PFX_PASSWORD: ${{ secrets.WINDOWS_PFX_PASSWORD }}
+        shell: pwsh
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:WINDOWS_PFX_BASE64)) {
+            Write-Host "No WINDOWS_PFX_BASE64 secret configured; skipping binary code signing."
+            exit 0
+          }
+          [IO.File]::WriteAllBytes("cert.pfx", [Convert]::FromBase64String($env:WINDOWS_PFX_BASE64))
+          $signtool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" | Select-Object -First 1
+          & $signtool.FullName sign /f cert.pfx /p $env:WINDOWS_PFX_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 "dist\DistortedStudio\DistortedStudio.exe"
+          Remove-Item "cert.pfx"
+      - name: Install Inno Setup
+        run: choco install innosetup -y
+      - name: Compile DistortedStudio_Setup.exe
+        run: |
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" desktop_exe/installer_windows.iss
+      - name: Sign Windows Setup.exe
+        env:
+          WINDOWS_PFX_BASE64: ${{ secrets.WINDOWS_PFX_BASE64 }}
+          WINDOWS_PFX_PASSWORD: ${{ secrets.WINDOWS_PFX_PASSWORD }}
+        shell: pwsh
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:WINDOWS_PFX_BASE64)) {
+            Write-Host "No WINDOWS_PFX_BASE64 secret configured; skipping installer code signing."
+            exit 0
+          }
+          [IO.File]::WriteAllBytes("cert.pfx", [Convert]::FromBase64String($env:WINDOWS_PFX_BASE64))
+          $signtool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" | Select-Object -First 1
+          & $signtool.FullName sign /f cert.pfx /p $env:WINDOWS_PFX_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 "dist_installer\DistortedStudio_Setup.exe"
+          Remove-Item "cert.pfx"
+      - name: Upload Windows Setup.exe
+        uses: actions/upload-artifact@v4
+        with:
+          name: DistortedStudio-Windows-Setup
+          path: dist_installer/DistortedStudio_Setup.exe
+
+  build-macos-app:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies & Cython
+        run: |
+          python3 -m pip install --upgrade pip setuptools wheel
+          python3 -m pip install numpy scipy imageio-ffmpeg pywebview cryptography pillow cython pyinstaller
+      - name: Compile Core Modules to C++ Native (.so) with Cython
+        run: python3 desktop_exe/build_cython.py
+      - name: Generate macOS .icns icon
+        run: |
+          mkdir -p build_icon.iconset
+          sips -z 16 16     desktop_exe/distorted_studio_icon.png --out build_icon.iconset/icon_16x16.png
+          sips -z 32 32     desktop_exe/distorted_studio_icon.png --out build_icon.iconset/icon_16x16@2x.png
+          sips -z 32 32     desktop_exe/distorted_studio_icon.png --out build_icon.iconset/icon_32x32.png
+          sips -z 64 64     desktop_exe/distorted_studio_icon.png --out build_icon.iconset/icon_32x32@2x.png
+          sips -z 128 128   desktop_exe/distorted_studio_icon.png --out build_icon.iconset/icon_128x128.png
+          sips -z 256 256   desktop_exe/distorted_studio_icon.png --out build_icon.iconset/icon_128x128@2x.png
+          sips -z 256 256   desktop_exe/distorted_studio_icon.png --out build_icon.iconset/icon_256x256.png
+          sips -z 512 512   desktop_exe/distorted_studio_icon.png --out build_icon.iconset/icon_256x256@2x.png
+          iconutil -c icns build_icon.iconset -o DistortedStudio.icns
+          rm -rf build_icon.iconset
+      - name: Package macOS .app Bundle
+        run: |
+          pyinstaller --noconfirm --onedir --windowed --name DistortedStudio \
+            --icon DistortedStudio.icns \
+            --paths "." \
+            --paths "mobile_pydroid" \
+            --hidden-import mobile_pydroid.pydroid_app \
+            --hidden-import pydroid_app \
+            --collect-submodules dsp \
+            --collect-all cryptography \
+            --collect-all imageio_ffmpeg \
+            --add-data "templates:templates" \
+            --add-data "version.json:." \
+            --add-data "auth_config.json:." \
+            desktop_exe/desktop_app.py
+      - name: Code Sign & Notarize macOS App
+        env:
+          APPLE_CERT_BASE64: ${{ secrets.APPLE_CERT_BASE64 }}
+          APPLE_CERT_PASSWORD: ${{ secrets.APPLE_CERT_PASSWORD }}
+          APPLE_SIGN_IDENTITY: ${{ secrets.APPLE_SIGN_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          if [ -z "$APPLE_CERT_BASE64" ]; then
+            echo "No APPLE_CERT_BASE64 secret configured; skipping macOS signing."
+            exit 0
+          fi
+          echo "$APPLE_CERT_BASE64" | base64 --decode > cert.p12
+          security create-keychain -p buildpass build.keychain
+          security default-keychain -s build.keychain
+          security unlock-keychain -p buildpass build.keychain
+          security import cert.p12 -k build.keychain -P "$APPLE_CERT_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k buildpass build.keychain
+          codesign --deep --force --verify --verbose --options runtime --sign "$APPLE_SIGN_IDENTITY" dist/DistortedStudio.app
+          ditto -c -k --keepParent dist/DistortedStudio.app dist/DistortedStudio.zip
+          xcrun notarytool submit dist/DistortedStudio.zip --apple-id "$APPLE_ID" --password "$APPLE_APP_PASSWORD" --team-id "$APPLE_TEAM_ID" --wait
+          xcrun stapler staple dist/DistortedStudio.app
+          rm -f cert.p12 dist/DistortedStudio.zip
+      - name: Upload macOS Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: DistortedStudio-macOS-App
+          path: dist/DistortedStudio.app
+
+  publish-release:
+    needs: [ build-windows-setup, build-macos-app ]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download Windows Setup
+        uses: actions/download-artifact@v4
+        with:
+          name: DistortedStudio-Windows-Setup
+          path: release_assets
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: release_assets/DistortedStudio_Setup.exe
+          generate_release_notes: true
