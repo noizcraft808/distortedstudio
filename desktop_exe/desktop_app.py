@@ -97,6 +97,7 @@ def main() -> None:
     _first_run_setup()
     threading.Thread(target=pydroid_app.check_cloud_updates, daemon=True).start()
     port = _find_free_port(8000)
+    ThreadingHTTPServer.allow_reuse_address = True
     server = ThreadingHTTPServer(("127.0.0.1", port), pydroid_app.AutoMixHandler)
     url = f"http://127.0.0.1:{port}"
     print(f"Studio Aciliyor : {url}")
