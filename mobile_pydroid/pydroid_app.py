@@ -7,6 +7,17 @@ FastAPI, uvicorn, pydantic veya Rust gerektirmez. Pydroid 3'te Play (▶) tusuna
 from __future__ import annotations
 
 import json
+import shutil
+import subprocess
+import zipfile
+import hashlib
+import hmac
+import base64
+import io
+import re
+import math
+import time
+import tempfile
 import numpy as np
 import os
 import threading
