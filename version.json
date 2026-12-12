@@ -1,8 +1,8 @@
 {
-  "engine_version": "4.0.0",
-  "ui_version": "4.1.1",
+  "engine_version": "4.2.0",
+  "ui_version": "4.2.0",
   "manifest_url": "https://raw.githubusercontent.com/noizcraft808/distortedstudio/main/version.json",
   "ui_url": "https://raw.githubusercontent.com/noizcraft808/distortedstudio/main/templates/index.html",
   "installer_url": "https://github.com/noizcraft808/distortedstudio/releases/latest/download/DistortedStudio_Setup.exe",
-  "release_notes": "v4.1.1: Ortak Stüdyo Oturumu (Supabase Realtime Senkronize Transport, Zaman Damgalı Sohbet & WebRTC Talkback)"
+  "release_notes": "v4.2.0: Nuitka C++ Derleme, Windows/macOS Kod Imzalama, Ed25519 + HWID Lisans Kalkanı ve Anti-Debug Korumasi"
 }

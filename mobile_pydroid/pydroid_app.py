@@ -108,6 +108,10 @@ from dsp import (
     generate_mastering_certificate_pdf,
     resynthesize_drums_and_808,
     generate_dolby_atmos_adm_bwf,
+    PRODUCTION_STRICT,
+    get_device_hwid,
+    detect_debugger_or_tamper,
+    verify_signed_license_token,
 )
 
 import sys
@@ -870,6 +874,9 @@ def _apply_manual_analysis_override(analysis: Any, work_stems: List[AudioStem], 
                     analysis.has_808_glide = glide
 
 def _run_automix(req: MixRequest) -> Dict[str, Any]:
+    _tamper = detect_debugger_or_tamper()
+    if _tamper and PRODUCTION_STRICT:
+        raise ValueError("Güvenlik ihlali: Çalışma zamanı hata ayıklayıcı/kurcalama tespit edildi.")
     sess = _get_session(req.session_id)
     raw_stems: List[AudioStem] = sess.get("stems", [])  # type: ignore
     if not raw_stems:
@@ -1738,10 +1745,11 @@ class AutoMixHandler(BaseHTTPRequestHandler):
             if path == "/api/billing/webhook":
                 import hashlib
                 payload = json.loads(self._read_body().decode("utf-8"))
-                expected_sec = os.environ.get("BILLING_WEBHOOK_SECRET", "ds_webhook_dev_secret")
+                expected_sec = os.environ.get("BILLING_WEBHOOK_SECRET", "").strip()
                 sig = self.headers.get("X-Webhook-Secret") or self.headers.get("Stripe-Signature") or str(payload.get("secret") or "")
-                if expected_sec and sig != expected_sec and not str(payload.get("sandbox_verify", "")):
-                    self._send_json({"detail": "Geçersiz webhook imzası."}, status=403)
+                sandbox_ok = (not PRODUCTION_STRICT) and bool(str(payload.get("sandbox_verify", "")))
+                if not sandbox_ok and (not expected_sec or not hmac.compare_digest(sig, expected_sec)):
+                    self._send_json({"detail": "Geçersiz veya yetkisiz webhook imzası."}, status=403)
                     return
                 plan = str(payload.get("plan", "pro_monthly"))
                 if plan not in ("pro_monthly", "pro_yearly"):
@@ -1763,15 +1771,17 @@ class AutoMixHandler(BaseHTTPRequestHandler):
 
             if path == "/api/billing/activate_license":
                 payload = json.loads(self._read_body().decode("utf-8"))
-                lic = str(payload.get("license_key") or "").strip().upper()
-                if not (lic.startswith("DS-PRO-") or lic.startswith("DS-STUDIO-") or lic.startswith("DS-YEAR-")) or len(lic) < 11:
-                    self._send_json({"detail": "Geçersiz lisans anahtarı formatı. Örnek: DS-PRO-A1B2C3D4"}, status=400)
+                lic = str(payload.get("license_key") or "").strip()
+                ok_lic, lic_meta, lic_err = verify_signed_license_token(lic)
+                if not ok_lic:
+                    self._send_json({"detail": lic_err, "device_hwid": get_device_hwid()}, status=403)
                     return
-                plan = "pro_yearly" if lic.startswith(("DS-YEAR-", "DS-STUDIO-")) else "pro_monthly"
+                plan = str(lic_meta.get("plan") or "pro_monthly")
                 sess_auth = _load_auth_session()
                 uid = str(sess_auth.get("user_id") or "")
                 at = str(sess_auth.get("access_token") or "")
-                exp_iso = (datetime.now(timezone.utc) + timedelta(days=365 if plan == "pro_yearly" else 30)).isoformat()
+                exp_ts = int(lic_meta.get("exp") or 0)
+                exp_iso = datetime.fromtimestamp(exp_ts, tz=timezone.utc).isoformat() if exp_ts > 0 else (datetime.now(timezone.utc) + timedelta(days=365 if plan == "pro_yearly" else 30)).isoformat()
                 if uid and at:
                     _supabase_request("PATCH", f"/rest/v1/user_plans?user_id=eq.{urllib.parse.quote(uid)}", body={"plan": plan, "expires_at": exp_iso}, access_token=at)
                 sess_auth["plan"] = plan

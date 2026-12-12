@@ -1,7 +1,7 @@
 ; Distorted Studio - Inno Setup Kurulum Sihirbazi Betigi
 [Setup]
 AppName=Distorted Studio
-AppVersion=4.0.1
+AppVersion=4.2.0
 AppPublisher=Distorted Studio
 DefaultDirName={autopf}\Distorted Studio
 DefaultGroupName=Distorted Studio

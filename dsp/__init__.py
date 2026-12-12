@@ -228,3 +228,12 @@ from .next_horizon import (
     resynthesize_drums_and_808,
     generate_dolby_atmos_adm_bwf,
 )
+
+from .security_shield import (
+    PRODUCTION_STRICT,
+    get_device_hwid,
+    detect_debugger_or_tamper,
+    seal_session_vault,
+    unseal_session_vault,
+    verify_signed_license_token,
+)
