@@ -5,9 +5,11 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 
 def build_desktop():
     spec = os.path.join(ROOT, "desktop_exe", "distorted_studio.spec")
-    target = spec if os.path.exists(spec) else os.path.join(ROOT, "desktop_exe", "desktop_app.py")
     print("[1/2] Masaustu uygulamasi derleniyor (PyInstaller)...")
-    subprocess.run([sys.executable, "-m", "PyInstaller", "--noconfirm", "--onefile", target], check=True)
+    if os.path.exists(spec):
+        subprocess.run([sys.executable, "-m", "PyInstaller", "--noconfirm", spec], check=True)
+    else:
+        subprocess.run([sys.executable, "-m", "PyInstaller", "--noconfirm", "--onefile", os.path.join(ROOT, "desktop_exe", "desktop_app.py")], check=True)
 
 def build_juce():
     juce_dir = os.environ.get("JUCE_DIR", "")
