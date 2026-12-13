@@ -229,12 +229,12 @@ def apply_z_axis_depth_staging(stems: List[AudioStem], sr: int) -> List[str]:
         "vocal_lead": 0.05, "kick": 0.05, "808": 0.08,
         "snare": 0.22, "clap": 0.25, "bass": 0.15,
         "hat": 0.35, "perc": 0.38, "piano": 0.45, "guitar_clean": 0.45,
-        "synth": 0.52, "melody": 0.48, "vocal_harmony": 0.58,
+        "synth": 0.52, "melody": 0.48, "vocal_double": 0.32, "vocal_harmony": 0.58, "vocal_adlib": 0.45,
         "pad": 0.72, "strings": 0.68, "choir": 0.75, "fx": 0.65,
     }
     staged = 0
     for st in stems:
-        if st.locked or st.diagnostics.is_empty:
+        if st.locked or st.diagnostics.is_empty or st.role == "beat":
             continue
         d = depth_map.get(st.role, 0.40)
         if d < 0.20:
@@ -258,7 +258,7 @@ def apply_adlib_auto_pan_throw(stems: List[AudioStem], sr: int) -> List[str]:
     """
     count = 0
     for st in stems:
-        if st.locked or st.diagnostics.is_empty or st.role != "vocal_harmony":
+        if st.locked or st.diagnostics.is_empty or st.role != "vocal_adlib":
             continue
         mono = 0.5 * (st.audio[0] + st.audio[1])
         blk = max(256, int(0.45 * sr))

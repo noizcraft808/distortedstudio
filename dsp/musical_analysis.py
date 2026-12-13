@@ -8,6 +8,8 @@
 
 from __future__ import annotations
 
+import os
+import re
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Tuple
 
@@ -41,10 +43,17 @@ ROLE_KEYWORDS = {
     "bass_guitar": ["bass guitar", "bassguitar", "electric bass", "upright", "slapbass", "fender bass", "p-bass", "j-bass"],
     "bass": ["bass", "bas"],
 
+    # Vocals (harmony/adlib & vocal_sample checked BEFORE vocal_lead so 'Back Vokal' never hits 'vokal' in vocal_lead; both before 'lead' synth)
+    "vocal_sample": ["vocal chop", "vox chop", "vocal loop", "vox loop", "chant"],
+    "vocal_adlib": ["adlib", "ad-lib", "ad lib", "hype", "shout", "fx vokal", "whisper", "fisilti", "fısıltı"],
+    "vocal_double": ["double", "dbl", "dub", "stack", "layer", "cift", "çift", "kalin", "kalın"],
+    "vocal_harmony": ["back vocal", "back vokal", "backing", "harmony", "harmoni", "bgv", "destek", "koro vokal"],
+    "vocal_lead": ["lead vocal", "lead vokal", "main vocal", "main vokal", "rap vocal", "vocal lead", "lead vox", "main vox", "ana vokal", "dry vocal", "raw vocal", "acapella", "a capella", "vokal", "vocal", "vox", "verse", "nakarat", "hook", "chorus vox", "ses", "kayit", "kayıt"],
+
     # Melodic & Harmonic Instruments
     "piano": ["piano", "piyano", "grand", "upright piano", "felt piano"],
     "keys": ["keys", "rhodes", "epiano", "e-piano", "wurlitzer", "wurli", "organ", "org", "clav", "clavinet", "harpsichord"],
-    "lead": ["lead", "solo synth", "solo", "supersaw"],
+    "lead": ["lead synth", "solo synth", "supersaw", "synth lead", "lead"],
     "arp": ["arp", "arpeggio", "seq", "sequence"],
     "pluck": ["pluck", "mallet", "marimba", "kalimba", "xylophone", "vibra", "pizzicato", "pizz"],
     "bell": ["bell", "bells", "celesta", "chime", "glockenspiel", "tubular"],
@@ -58,10 +67,8 @@ ROLE_KEYWORDS = {
     "pad": ["pad", "atmos", "ambient", "texture", "drone", "scape", "soundscape"],
     "synth": ["synth", "poly", "analog", "saw", "polysynth", "chord"],
 
-    # Vocals & FX
-    "vocal_lead": ["lead vocal", "main vocal", "rap vocal", "vocal lead", "lead vox", "acapella", "vokal"],
-    "vocal_harmony": ["harmony", "harmoni", "backing vocal", "back vocal", "adlib", "ad-lib", "bgv", "double"],
-    "vocal_sample": ["vocal", "vox", "chop", "chant"],
+
+    "beat": ["beat", "instrumental", "altyapi", "altyapı", "type beat", "backing track", "playback", "2track", "2-track"],
     "fx": ["fx", "sfx", "riser", "impact", "reverse", "sweep", "downlifter", "uplifter", "voxfx", "transition", "whoosh", "noise"],
     "melody": ["melody", "mel", "sample", "loop", "theme"],
 }
@@ -118,6 +125,35 @@ def _extract_audio_features(audio: np.ndarray, sr: int) -> Dict[str, float]:
     rms = float(np.sqrt(np.mean(seg ** 2))) + 1e-12
     crest = float(20.0 * np.log10(peak / rms))
 
+    vocal_formant_ratio = float(np.sum(pxx[(f >= 220) & (f <= 3600)]) / pxx_sum)
+    # Voiced harmonicity (pitch autocorrelation in 75-450 Hz) & active frame ratio
+    win_v = max(256, min(2048, int(sr * 0.04)))
+    hop_v = max(128, win_v // 2)
+    min_lag = max(8, int(sr / 450.0))
+    max_lag = min(win_v // 2 - 2, int(sr / 75.0))
+    voiced_hits = 0
+    active_hits = 0
+    tot_v = 0
+    if len(seg) >= win_v and max_lag > min_lag + 2:
+        rms_peak_ref = float(np.max(np.abs(seg))) * 0.025 + 1e-9
+        for iv in range(0, len(seg) - win_v, hop_v):
+            fr = seg[iv : iv + win_v]
+            fr_rms = float(np.sqrt(np.mean(fr ** 2) + 1e-18))
+            tot_v += 1
+            if fr_rms > rms_peak_ref:
+                active_hits += 1
+                fr_zm = fr - np.mean(fr)
+                e0 = float(np.sum(fr_zm ** 2)) + 1e-18
+                ac = np.correlate(fr_zm, fr_zm, mode="full")[win_v - 1 :] / e0
+                if float(np.max(ac[min_lag:max_lag])) > 0.42:
+                    voiced_hits += 1
+    voiced_pitch_ratio = float(voiced_hits / max(1, active_hits))
+    active_frame_ratio = float(active_hits / max(1, tot_v))
+    l_s = audio[0, :max_n]
+    r_s = audio[1, :max_n]
+    denom_lr = float(np.sqrt(np.sum(l_s ** 2) * np.sum(r_s ** 2))) + 1e-18
+    stereo_corr = float(np.sum(l_s * r_s) / denom_lr)
+
     return {
         "centroid": centroid,
         "sub_ratio": sub_ratio,
@@ -125,6 +161,11 @@ def _extract_audio_features(audio: np.ndarray, sr: int) -> Dict[str, float]:
         "high_ratio": high_ratio,
         "transient_density": transient_density,
         "crest": crest,
+        "vocal_formant_ratio": vocal_formant_ratio,
+        "voiced_pitch_ratio": voiced_pitch_ratio,
+        "active_frame_ratio": active_frame_ratio,
+        "stereo_corr": stereo_corr,
+        "rms": rms,
     }
 
 
@@ -133,10 +174,11 @@ def classify_stem_role(stem: AudioStem) -> str:
     Classify stem role using both filename keywords and audio content analysis
     (spectral centroid, transient density, harmonic/sub structure).
     """
-    fname = stem.filename.lower().replace("-", " ").replace("_", " ")
+    base_name = os.path.splitext(stem.filename)[0]
+    fname = base_name.lower().replace("-", " ").replace("_", " ").replace(".", " ")
     for role, kws in ROLE_KEYWORDS.items():
         for kw in kws:
-            if kw in fname:
+            if re.search(rf"(?<![a-zçğıöşü0-9]){re.escape(kw)}(?![a-zçğıöşü0-9])", fname):
                 stem.role = role
                 stem.decision_log.append(f"Rol dosya adı + içerik analizi ile '{role}' olarak belirlendi.")
                 return role
@@ -148,8 +190,24 @@ def classify_stem_role(stem: AudioStem) -> str:
         role = "kick"
     elif feats["high_ratio"] > 0.45 and feats["centroid"] > 3500:
         role = "hat" if feats["transient_density"] > 1.5 else "fx"
+    elif (
+        feats["voiced_pitch_ratio"] >= 0.28
+        and feats["vocal_formant_ratio"] >= 0.36
+        and feats["sub_ratio"] < 0.20
+        and feats["high_ratio"] < 0.35
+        and 180.0 <= feats["centroid"] <= 3800.0
+    ):
+        # Pitched human vocal: differentiate sparse adlib / wide harmony / centered lead
+        if feats["active_frame_ratio"] < 0.28:
+            role = "vocal_adlib"
+        elif feats["stereo_corr"] < 0.68:
+            role = "vocal_harmony"
+        else:
+            role = "vocal_lead"
     elif feats["centroid"] > 950 and feats["transient_density"] > 0.45 and feats["crest"] > 8.5:
         role = "snare" if feats["centroid"] < 2800 else "perc"
+    elif feats["mid_ratio"] >= 0.36 and feats["sub_ratio"] < 0.16 and 180.0 <= feats["centroid"] <= 3600.0:
+        role = "vocal_lead"
     elif feats["transient_density"] < 0.35 and feats["mid_ratio"] > 0.4:
         role = "pad"
     else:
@@ -532,3 +590,56 @@ def auto_detect_genre(stems: List[AudioStem], analysis: MusicalAnalysis) -> str:
     if 80 <= bpm < 96:
         return "boombap" if ("kick" in roles and "snare" in roles) else "rnb"
     return "lofi" if bpm < 80 else "acoustic"
+
+
+def promote_single_beat_stem(stems: List[AudioStem]) -> Optional[str]:
+    """
+    If session has vocal stems and exactly 1 non-vocal instrumental stem (excluding fx),
+    promote that single stem to 'beat' so it receives vocal-pocket-only mixing without creative FX.
+    """
+    vocal_roles = {"vocal_lead", "vocal_double", "vocal_harmony", "vocal_adlib", "vocal_sample"}
+    has_vocals = any(s.role in vocal_roles and not s.diagnostics.is_empty for s in stems)
+    if not has_vocals:
+        return None
+    non_vocals = [s for s in stems if s.role not in vocal_roles and s.role != "fx" and not s.diagnostics.is_empty]
+    if len(non_vocals) == 1:
+        b = non_vocals[0]
+        if b.role != "beat":
+            b.role = "beat"
+            b.decision_log.append("Tek enstrümantal dosya + vokal oturumu algılandı: 'beat' (2-Track) sınıfına alındı.")
+        return b.name
+    return None
+
+
+def refine_vocal_subroles(stems: List[AudioStem]) -> None:
+    """When multiple generic-named vocals exist, differentiate lead vs double vs harmony vs adlib by audio features."""
+    vocal_stems = [
+        s for s in stems
+        if s.role in ("vocal_lead", "vocal_double", "vocal_harmony", "vocal_adlib") and not s.diagnostics.is_empty
+    ]
+    if len(vocal_stems) < 2:
+        return
+    # Check which stems already have explicit subrole keywords in filename
+    explicit_kws = ("lead", "ana", "main", "double", "dbl", "back", "harmony", "harmoni", "bgv", "adlib", "ad-lib")
+    scored = []
+    for s in vocal_stems:
+        feats = _extract_audio_features(s.audio, s.sr)
+        has_exp = any(k in s.filename.lower() for k in explicit_kws)
+        scored.append((s, feats, has_exp))
+
+    # Pick primary lead (explicit lead or loudest/most active centered vocal)
+    scored_sorted = sorted(scored, key=lambda x: (1 if ("lead" in x[0].filename.lower() or "ana" in x[0].filename.lower()) else 0, x[1]["rms"] * max(0.2, x[1]["active_frame_ratio"])), reverse=True)
+    lead_stem = scored_sorted[0][0]
+    if not scored_sorted[0][2]:
+        lead_stem.role = "vocal_lead"
+
+    for st, feats, has_exp in scored_sorted[1:]:
+        if has_exp:
+            continue
+        if feats["active_frame_ratio"] < 0.30:
+            st.role = "vocal_adlib"
+        elif feats["stereo_corr"] < 0.72:
+            st.role = "vocal_harmony"
+        else:
+            st.role = "vocal_double"
+        st.decision_log.append(f"Çoklu vokal analizi ile '{st.role}' olarak ayrıştırıldı.")

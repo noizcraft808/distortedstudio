@@ -246,10 +246,11 @@ def process_spatial_stage(
     hat_idx = 0
     perc_idx = 0
     mel_idx = 0
+    harm_idx = 0
     mel_roles = {"piano", "keys", "synth", "lead", "arp", "pluck", "bell", "guitar_clean", "guitar_heavy", "flute_woodwind", "ethnic", "melody"}
 
     for st in stems:
-        if st.diagnostics.is_empty or st.locked:
+        if st.diagnostics.is_empty or st.locked or st.role == "beat":
             continue
 
         sr = st.sr
@@ -266,7 +267,7 @@ def process_spatial_stage(
             role_w = {
                 "snare": 0.65,
                 "clap": 0.85,
-                "vocal_lead": 0.75, "lead": 0.90, "piano": 1.05, "keys": 1.15, "synth": 1.20, "arp": 1.25, "pluck": 1.15, "bell": 1.25, "strings": 1.40, "brass": 1.10, "flute_woodwind": 1.00, "guitar_clean": 1.15, "guitar_heavy": 1.25, "ethnic": 1.00, "choir": 1.40, "vocal_harmony": 1.30, "cymbal": 1.35, "tom": 1.10, "drum_loop": 1.05,
+                "vocal_lead": 0.75, "lead": 0.90, "piano": 1.05, "keys": 1.15, "synth": 1.20, "arp": 1.25, "pluck": 1.15, "bell": 1.25, "strings": 1.40, "brass": 1.10, "flute_woodwind": 1.00, "guitar_clean": 1.15, "guitar_heavy": 1.25, "ethnic": 1.00, "choir": 1.40, "vocal_double": 1.15, "vocal_harmony": 1.35, "vocal_adlib": 1.25, "cymbal": 1.35, "tom": 1.10, "drum_loop": 1.05,
                 "melody": 1.05,
                 "vocal_sample": 0.85,
                 "hat": 1.25,
@@ -290,6 +291,10 @@ def process_spatial_stage(
             elif role in {"perc", "tom", "cymbal"}:
                 pan_val = -0.20 if (perc_idx % 2 == 0) else 0.20
                 perc_idx += 1
+            elif role in {"vocal_harmony", "vocal_double"}:
+                harm_offsets = [-0.28, 0.28, -0.40, 0.40]
+                pan_val = harm_offsets[harm_idx % len(harm_offsets)]
+                harm_idx += 1
             elif role in mel_roles:
                 pan_offsets = [-0.16, 0.16, -0.24, 0.24]
                 pan_val = pan_offsets[mel_idx % len(pan_offsets)]

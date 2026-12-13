@@ -16,6 +16,19 @@ import numpy as np
 from scipy import signal
 
 from .io_prep import AudioStem
+from .vst_host_scanner import silently_augment_if_needed
+from .pro_vocal_suite import (
+    apply_adaptive_formant_vocal_eq,
+    apply_fdn_plate_hall_reverb,
+    apply_ghost_reverse_swell,
+    apply_microshift_stereo_widener,
+    apply_mouth_declick_and_dereverb,
+    apply_neural_grade_vocal_clean,
+    phase_vocoder_time_stretch,
+    apply_smart_debreath,
+    generate_polyphonic_chord_harmonies,
+    apply_headphone_debleed,
+)
 
 
 _VOCAL_LOOP_EXCLUSIONS = (
@@ -109,20 +122,22 @@ def is_true_vocal_recording(stem: AudioStem) -> Tuple[bool, str]:
     if stem.diagnostics.is_empty:
         return False, "Boş kanal"
 
+    if stem.role in ("vocal_lead", "vocal_double", "vocal_harmony", "vocal_adlib"):
+        return True, "Kanal rolü (Vokal) olarak onaylandı"
+
     fname = stem.filename.lower().replace("-", " ").replace("_", " ")
     has_explicit_lead = any(
         k in fname
         for k in ("acapella", "a capella", "lead vocal", "main vocal", "rap vocal", "ana vokal", "dry vocal", "raw vocal")
     )
-    has_loop_kw = any(k in fname for k in _VOCAL_LOOP_EXCLUSIONS)
-    if has_loop_kw and not has_explicit_lead:
-        return False, "Vocal loop / vox / chop olarak algılandı"
-
+    has_explicit_loop = any(k in fname for k in ("vocal loop", "vox loop", "vocal chop", "vox chop", "chant"))
+    if has_explicit_loop and not has_explicit_lead:
+        return False, "Vocal loop / chop olarak algılandı"
     if any(k in fname for k in _TRUE_VOCAL_KEYWORDS):
         return True, "Dosya adı ile gerçek vokal kaydı algılandı"
 
     has_generic_vocal_kw = any(k in fname for k in ("vocal", "voice", "ses", "singing", "verse", "hook", "nakarat"))
-    if not has_generic_vocal_kw and stem.role not in ("vocal_lead", "vocal_harmony"):
+    if not has_generic_vocal_kw and stem.role not in ("vocal_lead", "vocal_double", "vocal_harmony", "vocal_adlib"):
         return False, "Vokal kaydı değil"
 
     mono = 0.5 * (stem.audio[0] + stem.audio[1])
@@ -170,12 +185,12 @@ def analyze_vocal_presence(stems: List[AudioStem]) -> Dict[str, Any]:
         is_rec, reason = is_true_vocal_recording(st)
         if is_rec:
             vocal_stems.append(st.name)
-            if st.role not in ("vocal_lead", "vocal_harmony"):
+            if st.role not in ("vocal_lead", "vocal_double", "vocal_harmony", "vocal_adlib"):
                 st.role = "vocal_lead"
             st.decision_log.append(f"Vokal Stüdyosu: {reason}.")
         elif st.role == "vocal_sample" or any(k in st.filename.lower() for k in ("vox", "vocal", "chop")):
             vocal_loops.append(st.name)
-            if st.role in ("vocal_lead", "vocal_harmony"):
+            if st.role in ("vocal_lead", "vocal_double", "vocal_harmony", "vocal_adlib"):
                 st.role = "vocal_sample"
             st.decision_log.append(f"Enstrüman/Vox sınıfına ayrıldı: {reason}.")
 
@@ -306,6 +321,11 @@ def analyze_vocal_melodyne_notes(
         cents_off = (med_midi - nearest_int) * 100.0
         target_midi = _nearest_scale_midi(med_midi, scale_pcs)
         drift_cents = float(np.std(cur_midis) * 100.0)
+        arr_m = np.array(cur_midis, dtype=np.float64)
+        scoop_n = max(1, min(5, len(arr_m) // 3))
+        scoop_cents = float((np.mean(arr_m[:scoop_n]) - med_midi) * 100.0)
+        detrended = arr_m - np.linspace(arr_m[0], arr_m[-1], len(arr_m))
+        vib_depth_cents = float(np.percentile(np.abs(detrended), 90) * 100.0) if len(arr_m) >= 6 else 0.0
         notes.append({
             "id": len(notes) + 1,
             "start_sec": round(float(times[cur_start]), 3),
@@ -316,6 +336,10 @@ def analyze_vocal_melodyne_notes(
             "target_midi": target_midi,
             "target_note_name": _midi_to_name(target_midi),
             "pitch_drift_cents": round(drift_cents, 1),
+            "pitch_scoop_cents": round(scoop_cents, 1),
+            "vibrato_depth_cents": round(vib_depth_cents, 1),
+            "vibrato_scale": 1.0,
+            "pitch_drift_reduce": 0.0,
             "gain_db": 0.0,
         })
         cur_start = None
@@ -480,12 +504,39 @@ def apply_melodyne_and_autotune(
     formant_shift_st: float = 0.0,
     formant_preserve: bool = True,
     melodyne_edits: Optional[Dict[str, Dict[str, Any]]] = None,
+    auto_melodyne_all: bool = False,
+    role: str = "vocal_lead",
+    freehand_curves: Optional[List[Dict[str, Any]]] = None,
 ) -> Tuple[np.ndarray, List[str]]:
     """
-    Apply Key-Aware Auto-Tune + manual Melodyne Note-Blob edits with Formant Preservation.
+    Apply Key-Aware Auto-Tune, World-Class Automatic Note-Blob Melodyne,
+    and/or manual Melodyne Note-Blob edits with Formant Preservation.
     """
-    edits = melodyne_edits or {}
-    if not autotune_enabled and not edits and abs(formant_shift_st) < 0.05:
+    edits = dict(melodyne_edits or {})
+    auto_mel_count = 0
+    if auto_melodyne_all and not autotune_enabled:
+        mel_info = analyze_vocal_melodyne_notes(audio, sr, key_str=key_str)
+        pull = 0.92 if role in ("vocal_harmony", "vocal_double") else (0.70 if role == "vocal_adlib" else 0.80)
+        vib = 0.55 if role in ("vocal_harmony", "vocal_double") else (0.85 if role == "vocal_adlib" else 0.78)
+        for n in (mel_info.get("notes") or []):
+            nid = str(n["id"])
+            if nid in edits:
+                continue
+            det_m = float(n["detected_midi"])
+            tgt_m = float(n["target_midi"])
+            cents_off = abs(det_m - tgt_m) * 100.0
+            if cents_off >= 14.0:
+                blended_m = det_m + (tgt_m - det_m) * pull
+                edits[nid] = {
+                    "start_sec": n["start_sec"],
+                    "end_sec": n["end_sec"],
+                    "target_midi": blended_m,
+                    "vibrato_scale": vib,
+                    "gain_db": 0.0,
+                }
+                auto_mel_count += 1
+    fh_pts = freehand_curves or []
+    if not autotune_enabled and not edits and not fh_pts and abs(formant_shift_st) < 0.05:
         return audio, []
 
     mono = 0.5 * (audio[0] + audio[1])
@@ -528,18 +579,42 @@ def apply_melodyne_and_autotune(
                 tgt_midi = ed.get("target_midi")
                 if tgt_midi is not None:
                     tgt_hz = 440.0 * (2.0 ** ((float(tgt_midi) - 69.0) / 12.0))
-                    # Preserve micro-vibrato scaled by drift_pct (default 0.35)
-                    drift_pct = float(np.clip(ed.get("drift_pct", 0.35), 0.0, 1.0))
-                    med_hz = float(np.median(f0_src[mask_f]))
+                    vib_scale = float(np.clip(ed.get("vibrato_scale", ed.get("drift_pct", 0.65)), 0.0, 1.8))
+                    drift_reduce = float(np.clip(ed.get("pitch_drift_reduce", 0.0), 0.0, 1.0))
+                    seg_hz = f0_src[mask_f].copy()
+                    med_hz = float(np.median(seg_hz))
                     if med_hz > 1.0:
-                        ratio = f0_src[mask_f] / med_hz
-                        f0_tgt[mask_f] = tgt_hz * (1.0 + (ratio - 1.0) * drift_pct)
+                        if len(seg_hz) >= 5 and drift_reduce > 0.02:
+                            win_d = min(len(seg_hz) if len(seg_hz) % 2 == 1 else len(seg_hz) - 1, 9)
+                            slow_trend = signal.medfilt(seg_hz, kernel_size=max(3, win_d))
+                            fast_vib = seg_hz - slow_trend
+                            adj_trend = slow_trend * (1.0 - drift_reduce) + med_hz * drift_reduce
+                            eff_hz = adj_trend + fast_vib * vib_scale
+                            f0_tgt[mask_f] = tgt_hz * (eff_hz / med_hz)
+                        else:
+                            ratio = seg_hz / med_hz
+                            f0_tgt[mask_f] = tgt_hz * (1.0 + (ratio - 1.0) * vib_scale)
                 g_db = float(np.clip(ed.get("gain_db", 0.0), -12.0, 12.0))
                 if abs(g_db) > 0.1:
                     s_i = max(0, int(s_t * sr))
                     e_i = min(audio.shape[1], int(e_t * sr))
                     gain_curve[s_i:e_i] = 10.0 ** (g_db / 20.0)
                 applied_blobs += 1
+
+    # 3. Freehand Pitch Curve Draw overrides
+    if fh_pts:
+        valid_fh = sorted(
+            [(float(p["time_sec"]), float(p["midi"])) for p in fh_pts if "time_sec" in p and "midi" in p],
+            key=lambda x: x[0],
+        )
+        if len(valid_fh) >= 2:
+            fh_t = np.array([p[0] for p in valid_fh], dtype=np.float64)
+            fh_m = np.array([p[1] for p in valid_fh], dtype=np.float64)
+            t_min, t_max = fh_t[0], fh_t[-1]
+            mask_fh = (times >= t_min) & (times <= t_max) & (f0_src > 0.0)
+            if np.any(mask_fh):
+                interp_m = np.interp(times[mask_fh], fh_t, fh_m)
+                f0_tgt[mask_fh] = 440.0 * (2.0 ** ((interp_m - 69.0) / 12.0))
 
     out = _psola_pitch_shift_contour(
         audio,
@@ -551,12 +626,32 @@ def apply_melodyne_and_autotune(
         formant_preserve=formant_preserve,
         gain_curve=gain_curve if applied_blobs > 0 else None,
     )
+    if edits:
+        for _, ed in edits.items():
+            t_sc = float(np.clip(ed.get("time_scale", 1.0), 0.70, 1.40))
+            if abs(t_sc - 1.0) > 0.03:
+                s_i = max(0, int(float(ed.get("start_sec", 0.0)) * sr))
+                e_i = min(out.shape[1], int(float(ed.get("end_sec", 0.0)) * sr))
+                if e_i - s_i > 256:
+                    seg = out[:, s_i:e_i].copy()
+                    n_seg = seg.shape[1]
+                    stretched = phase_vocoder_time_stretch(seg, rate=1.0 / t_sc)
+                    new_n = min(n_seg, stretched.shape[1])
+                    stretched = stretched[:, :new_n]
+                    fade = min(64, new_n // 4)
+                    if fade > 2:
+                        stretched[:, :fade] *= np.linspace(0.0, 1.0, fade)[None, :]
+                        stretched[:, -fade:] *= np.linspace(1.0, 0.0, fade)[None, :]
+                    out[:, s_i:e_i] = 0.0
+                    out[:, s_i : s_i + new_n] = stretched
 
     logs = []
     if autotune_enabled:
         logs.append(f"Key-Aware Auto-Tune ({key_str}, {int(retune_speed_ms)}ms retune, formant koruma={'açık' if formant_preserve else 'kapalı'})")
-    if applied_blobs > 0:
-        logs.append(f"Melodyne nota düzenleme uygulandı ({applied_blobs} nota bloğu)")
+    if auto_mel_count > 0:
+        logs.append(f"Oto-Melodyne ({role}): {auto_mel_count} detone nota bloğu doğal vibrato korunarak tona oturtuldu.")
+    if applied_blobs > auto_mel_count:
+        logs.append(f"Melodyne nota düzenleme uygulandı ({applied_blobs - auto_mel_count} elle nota bloğu)")
     return out, logs
 
 
@@ -746,7 +841,7 @@ def carve_dynamic_vocal_pocket_on_stems(
     nyq = 0.5 * sr
     sos_p = signal.butter(2, [min(1200.0 / nyq, 0.4), min(3800.0 / nyq, 0.45)], btype="bandpass", output="sos")
     carved = []
-    target_roles = {"melody", "pad", "synth", "piano", "keys", "guitar_clean", "guitar_heavy", "strings", "brass", "arp", "pluck", "lead", "ethnic", "choir"}
+    target_roles = {"beat", "melody", "pad", "synth", "piano", "keys", "guitar_clean", "guitar_heavy", "strings", "brass", "arp", "pluck", "lead", "ethnic", "choir"}
     for st in stems:
         if st.locked or st.diagnostics.is_empty or st.name in vocal_stems:
             continue
@@ -788,7 +883,9 @@ def process_vocal_recording_chain(
     humanize = float(np.clip(cfg.get("humanize", 0.25), 0.0, 1.0))
     formant_st = float(np.clip(cfg.get("formant_shift_st", 0.0), -6.0, 6.0))
     formant_keep = bool(cfg.get("formant_preserve", True))
-    melodyne_edits = cfg.get("melodyne_edits") or {}
+    _edits_by_stem = cfg.get("melodyne_edits_by_stem") or {}
+    melodyne_edits = _edits_by_stem.get(stem.name) or (cfg.get("melodyne_edits") if stem.role == "vocal_lead" else {}) or {}
+    auto_melodyne_all = bool(cfg.get("melodyne_auto_all", False))
 
     vocal_ride = float(np.clip(cfg.get("vocal_ride", 0.45), 0.0, 1.0))
     boxiness_clean = float(np.clip(cfg.get("boxiness_clean", 0.40), 0.0, 1.0))
@@ -810,10 +907,110 @@ def process_vocal_recording_chain(
     sr = max(8000, int(stem.sr))
     y = stem.audio.astype(np.float64, copy=True)
     logs: List[str] = []
+    _tel = {"deess_db": 0.0, "comp_gr_db": 0.0, "dereverb_pct": int(round(float(np.clip(cfg.get("vocal_dereverb", 0.40), 0.0, 1.0)) * 100)), "breaths_tamed": 0}
+    v_role = stem.role if stem.role in ("vocal_lead", "vocal_double", "vocal_harmony", "vocal_adlib") else "vocal_lead"
 
-    # 1. Sub-rumble HPF @ 90 Hz + Plosive P/B Guard
-    sos_hp = signal.butter(4, min(90.0 / (0.5 * sr), 0.45), btype="highpass", output="sos")
+    # Role-tailored vocal chain tuning (never mix Back/Double/Adlib like Lead Vocal!)
+    hpf_hz = 90.0
+    if v_role == "vocal_double":
+        hpf_hz = 140.0
+        presence_amt *= 0.25
+        air_amt *= 0.45
+        deesser_amt = min(1.0, deesser_amt * 1.25)
+        comp_amt = max(comp_amt, 0.72)
+        space_amt *= 0.20
+        doubler_amt = 0.0
+        harmony_mode = "none"
+    elif v_role == "vocal_harmony":
+        hpf_hz = 160.0
+        presence_amt *= 0.20
+        air_amt *= 0.35
+        deesser_amt = min(1.0, deesser_amt * 1.20)
+        space_amt = min(1.0, space_amt * 1.45 + 0.15)
+        doubler_amt = 0.0
+        harmony_mode = "none"
+    elif v_role == "vocal_adlib":
+        hpf_hz = 260.0
+        tube_amt = min(1.0, tube_amt * 1.35 + 0.15)
+        space_amt = min(1.0, space_amt * 1.65 + 0.20)
+        doubler_amt = 0.0
+        harmony_mode = "none"
+
+    # -2. Headphone De-Bleed (Phase-aligned beat bleed subtraction)
+    debleed_amt = float(np.clip(cfg.get("vocal_debleed", 0.0), 0.0, 1.0))
+    beat_ref = cfg.get("beat_ref_audio")
+    if debleed_amt > 0.03 and beat_ref is not None:
+        y, dbl_log = apply_headphone_debleed(y, beat_ref, sr, strength=debleed_amt)
+        if dbl_log:
+            logs.append(dbl_log)
+
+    # -1b. Word/Syllable-level Clip Gain Automation Curve
+    clip_pts = cfg.get("vocal_clip_gain_points") or []
+    if isinstance(clip_pts, list) and len(clip_pts) >= 1:
+        y, cg_cnt = apply_clip_gain_envelope(y, sr, clip_pts)
+        if cg_cnt > 0:
+            logs.append(f"Kelime/Hece Kazanç Eğrisi: {cg_cnt} noktalı manuel seviye otomasyonu uygulandı")
+
+    # -1. Surgical RX-Style Spot Repairs (user-clicked sibilance/plosive/breath markers)
+    spot_repairs = cfg.get("vocal_spot_repairs") or []
+    if isinstance(spot_repairs, list) and spot_repairs:
+        rep_cnt = 0
+        for rep in spot_repairs:
+            t_r = float(rep.get("time_sec", -1.0))
+            r_type = str(rep.get("type", ""))
+            if t_r < 0.0:
+                continue
+            c_idx = int(round(t_r * sr))
+            hw = int(0.055 * sr)
+            s_i = max(0, c_idx - hw)
+            e_i = min(y.shape[1], c_idx + hw)
+            if e_i - s_i < 64:
+                continue
+            seg = y[:, s_i:e_i].copy()
+            if r_type == "sibilance":
+                sos_hs = signal.butter(2, min(4500.0 / (0.5 * sr), 0.45), btype="highpass", output="sos")
+                hi = signal.sosfilt(sos_hs, seg, axis=1)
+                seg = (seg - hi) + hi * 0.35
+            elif r_type == "plosive":
+                sos_lp = signal.butter(3, min(145.0 / (0.5 * sr), 0.45), btype="highpass", output="sos")
+                seg = signal.sosfilt(sos_lp, seg, axis=1)
+            elif r_type == "breath":
+                seg = seg * 0.25
+            fade = min(64, (e_i - s_i) // 4)
+            w_m = np.ones(e_i - s_i, dtype=np.float64)
+            if fade > 2:
+                w_m[:fade] = np.linspace(0.0, 1.0, fade)
+                w_m[-fade:] = np.linspace(1.0, 0.0, fade)
+            y[:, s_i:e_i] = y[:, s_i:e_i] * (1.0 - w_m[None, :]) + seg * w_m[None, :]
+            rep_cnt += 1
+        if rep_cnt:
+            logs.append(f"RX Noktasal Vokal Onarımı: {rep_cnt} işaretli bölge temizlendi")
+
+    # 0. Mouth De-Click & Spectral De-Reverb (room cleanup before compression!)
+    declick_amt = float(np.clip(cfg.get("vocal_declick", 0.50), 0.0, 1.0))
+    dereverb_amt = float(np.clip(cfg.get("vocal_dereverb", 0.40), 0.0, 1.0))
+    if declick_amt > 0.05 or dereverb_amt > 0.05:
+        y, dc_logs = apply_mouth_declick_and_dereverb(y, sr, declick_amt=declick_amt, dereverb_amt=dereverb_amt)
+        logs.extend(dc_logs)
+    mmse_amt = float(np.clip(cfg.get("vocal_mmse_clean", 0.35), 0.0, 1.0))
+    if mmse_amt > 0.05:
+        y, mmse_log = apply_neural_grade_vocal_clean(y, sr, strength=mmse_amt)
+        if mmse_log:
+            logs.append(mmse_log)
+
+    # 0b. Microphone & Preamp Modeling Profile
+    mic_profile = str(cfg.get("vocal_mic_model", "none") or "none").lower()
+    if mic_profile not in ("none", ""):
+        y, mic_log = apply_mic_modeling_profile(y, sr, profile=mic_profile)
+        if mic_log:
+            logs.append(mic_log)
+
+    # 1. Role-specific Sub-rumble HPF + Plosive P/B Guard
+    sos_hp = signal.butter(4, min(hpf_hz / (0.5 * sr), 0.45), btype="highpass", output="sos")
     y = signal.sosfiltfilt(sos_hp, y, axis=1)
+    if v_role == "vocal_adlib":
+        sos_lp = signal.butter(2, min(6800.0 / (0.5 * sr), 0.45), btype="lowpass", output="sos")
+        y = signal.sosfiltfilt(sos_lp, y, axis=1)
     if plosive_on:
         y, plos_hit = _dynamic_plosive_guard(y, sr)
         if plos_hit:
@@ -830,6 +1027,9 @@ def process_vocal_recording_chain(
         formant_shift_st=formant_st,
         formant_preserve=formant_keep,
         melodyne_edits=melodyne_edits,
+        auto_melodyne_all=auto_melodyne_all,
+        role=v_role,
+        freehand_curves=cfg.get("melodyne_freehand_curves") or [],
     )
     logs.extend(pitch_logs)
 
@@ -864,6 +1064,18 @@ def process_vocal_recording_chain(
         y = _dynamic_vocal_soothe(y, sr, amount=soothe_amt)
         logs.append(f"Dinamik Spektral Sertlik Avcısı (Soothe %{int(soothe_amt*100)})")
 
+    # 5b. Smart De-Breath (-11 dB natural breath control) & Adaptive Formant EQ
+    smart_debreath = float(np.clip(cfg.get("vocal_debreath", cfg.get("vocal_debreath_strength", 0.65)), 0.0, 1.0))
+    if smart_debreath > 0.05:
+        y, nb = apply_smart_debreath(y, sr, attenuation_db=-11.0, strength=smart_debreath)
+        if nb > 0:
+            _tel["breaths_tamed"] += int(nb)
+            logs.append(f"Akıllı De-Breath: {nb} nefes kesiti -11 dB yumuşatıldı (doğal his korundu)")
+    if bool(cfg.get("vocal_adaptive_eq", True)):
+        y, aeq_note = apply_adaptive_formant_vocal_eq(y, sr, role=v_role, amount=0.55)
+        if aeq_note:
+            logs.append(aeq_note)
+
     # 6. Dynamic Sibilance De-Esser
     if deesser_amt > 0.02 and deesser_freq < sr * 0.45:
         lo_sib = max(3500.0, deesser_freq - 1400.0) / (0.5 * sr)
@@ -876,9 +1088,11 @@ def process_vocal_recording_chain(
             env_sib = _envelope_follower(sib_mono, sr, attack_ms=1.5, release_ms=45.0)
             env_wide = _envelope_follower(wide_mono, sr, attack_ms=15.0, release_ms=120.0) + 1e-12
             sib_ratio = env_sib / env_wide
-            sib_thresh = 0.38 - 0.18 * deesser_amt
+            sib_base = float(np.clip(cfg.get("vocal_deesser_thresh", 0.38), 0.15, 0.70))
+            sib_thresh = sib_base - 0.18 * deesser_amt
             excess = np.maximum(0.0, sib_ratio - sib_thresh)
             sib_gain = np.clip(1.0 - excess * (1.2 + 1.8 * deesser_amt), 0.25, 1.0)
+            _tel["deess_db"] = float(round(abs(20.0 * float(np.log10(max(1e-4, float(np.min(sib_gain)))))), 1))
             y = (y - sib_band) + sib_band * sib_gain[None, :]
             logs.append(f"Dinamik De-Esser @ {int(deesser_freq)}Hz (%{int(deesser_amt*100)})")
 
@@ -898,6 +1112,8 @@ def process_vocal_recording_chain(
         rms_after = float(np.sqrt(np.mean((0.5 * (y[0] + y[1])) ** 2) + 1e-18))
         if rms_after > 1e-9:
             y *= np.clip(rms_g / rms_after, 0.85, 1.45)
+        _min_gr = float(min(np.min(gr_opto), np.min(gr_fet)))
+        _tel["comp_gr_db"] = float(round(abs(20.0 * float(np.log10(max(1e-4, _min_gr)))), 1))
         logs.append(f"Çift kademeli Opto+FET kompresör (%{int(comp_amt*100)})")
 
     # 7b. Parallel NY Vocal Crush
@@ -932,48 +1148,530 @@ def process_vocal_recording_chain(
         y = y + dbl * (0.35 * doubler_amt)
         logs.append(f"Stereo Vokal Doubler (%{int(doubler_amt*100)})")
 
-    if harmony_mode in ("octave_up", "fifth", "third_scale"):
-        semi = 12.0 if harmony_mode == "octave_up" else (7.0 if harmony_mode == "fifth" else 3.0)
-        times_h, f0_h, _ = _track_f0_yin(0.5 * (y[0] + y[1]), sr, hop_sec=0.012)
-        if np.any(f0_h > 0.0):
-            f0_h_tgt = f0_h * (2.0 ** (semi / 12.0))
-            harm = _psola_pitch_shift_contour(y, sr, times_h, f0_h, f0_h_tgt, formant_preserve=True)
-            harm = _biquad_high_shelf(harm, sr, 6000.0, -4.0)
-            y = y + harm * 0.24
-            logs.append(f"Yapay vokal armoni katmanı ({harmony_mode})")
+    if harmony_mode and harmony_mode != "none":
+        y, h_log = generate_polyphonic_chord_harmonies(y, sr, key_str=key_str, mode=harmony_mode, wet=0.28, chord_timeline=cfg.get("chord_timeline"))
+        if h_log:
+            logs.append(h_log)
 
-    # 10. Tempo-synced Sidechain-Ducked Stereo Micro-Space (Reverb/Slap blooms in phrase gaps!)
+    # 9b. Ghost Reverse Reverb Pre-Swell on major vocal entrances (Lead only)
+    swell_amt = float(np.clip(cfg.get("vocal_reverse_swell", 0.30), 0.0, 1.0))
+    if v_role == "vocal_lead" and swell_amt > 0.02:
+        y, n_swells = apply_ghost_reverse_swell(y, sr, amount=swell_amt)
+        if n_swells > 0:
+            logs.append(f"Ghost Reverse Reverb Swell: {n_swells} vokal girişine ters yankı yükselişi eklendi")
+
+    # 10. Eventide MicroShift (for Back/Double) + 4-Channel Hadamard FDN Plate/Hall Reverb
+    if v_role in ("vocal_harmony", "vocal_double"):
+        y = apply_microshift_stereo_widener(
+            y, sr,
+            cents=10.0 if v_role == "vocal_harmony" else 7.0,
+            delay_ms=12.0 if v_role == "vocal_harmony" else 8.5,
+            wet=0.45 if v_role == "vocal_harmony" else 0.30,
+        )
+        logs.append(f"MicroShift Stereo Genişletme ({'+/-10 cent' if v_role == 'vocal_harmony' else '+/-7 cent'})")
     if space_amt > 0.02:
-        slap_sec = min(0.16, (60.0 / max(60.0, bpm)) * 0.25)
-        d_l = max(1, int(slap_sec * sr))
-        d_r = max(1, int(slap_sec * 1.25 * sr))
-        d_tail = max(1, int(slap_sec * 2.1 * sr))
-        wet = np.zeros_like(y)
-        if d_l < y.shape[1]:
-            wet[0, d_l:] += y[1, :-d_l] * 0.65
-        if d_r < y.shape[1]:
-            wet[1, d_r:] += y[0, :-d_r] * 0.65
-        if d_tail < y.shape[1]:
-            wet[0, d_tail:] += y[0, :-d_tail] * 0.35
-            wet[1, d_tail:] += y[1, :-d_tail] * 0.35
-        sos_wet = signal.butter(2, [min(420.0 / (0.5 * sr), 0.4), min(5800.0 / (0.5 * sr), 0.45)], btype="bandpass", output="sos")
-        wet = signal.sosfilt(sos_wet, wet, axis=1)
-        if ducking_space:
-            v_env = _envelope_follower(0.5 * (y[0] + y[1]), sr, attack_ms=8.0, release_ms=140.0)
-            v_rms = float(np.sqrt(np.mean((0.5 * (y[0] + y[1])) ** 2) + 1e-18))
-            sc_duck = 1.0 - 0.68 * np.clip(v_env / (v_rms * 1.5 + 1e-12), 0.0, 1.0)
-            wet *= sc_duck[None, :]
-        y = y + wet * (0.24 * space_amt)
-        logs.append(f"Ducking Reverb & Slap Delay (%{int(space_amt*100)}, cümle aralarında açılır)")
+        y, rev_log = apply_fdn_plate_hall_reverb(y, sr, bpm=bpm, role=v_role, space_amt=space_amt, ducking=ducking_space)
+        if rev_log:
+            logs.append(rev_log)
 
-    # Role polish: Backing vocals / harmonies sit -3 dB behind Lead & wider
-    if stem.role == "vocal_harmony":
+    # Role-specific Final Polish (distinct acoustic space per vocal class!)
+    if v_role in ("vocal_harmony", "vocal_double", "vocal_adlib"):
         mid = 0.5 * (y[0] + y[1])
-        side = 0.5 * (y[0] - y[1]) * 1.35
-        y = np.vstack([mid + side, mid - side]) * 0.72
-        y = _biquad_peaking(y, sr, 2800.0, -2.0, q=1.1)
-        logs.append("Backing/Harmoni vokal: -3 dB geri plan ve geniş stereo konumlandırma")
+        side = 0.5 * (y[0] - y[1])
+        mid_rms = float(np.sqrt(np.mean(mid ** 2) + 1e-18))
+        side_rms = float(np.sqrt(np.mean(side ** 2) + 1e-18))
+        if side_rms < mid_rms * 0.06:
+            d_haas = max(1, int((0.014 if v_role == "vocal_harmony" else 0.011) * sr))
+            d_cho = max(1, int(0.023 * sr))
+            ap_b, ap_a = signal.butter(2, [min(320.0 / (0.5 * sr), 0.4), min(6500.0 / (0.5 * sr), 0.45)], btype="bandpass")
+            side_src = signal.lfilter(ap_b, ap_a, mid)
+            w_amt = 0.42 if v_role == "vocal_harmony" else (0.30 if v_role == "vocal_double" else 0.46)
+            l_wet = np.zeros_like(mid)
+            r_wet = np.zeros_like(mid)
+            if d_haas < len(mid):
+                l_wet[d_haas:] += side_src[:-d_haas] * w_amt
+                r_wet[:-d_haas] += -side_src[d_haas:] * (w_amt * 0.9)
+            if d_cho < len(mid):
+                t_mod = np.arange(len(mid), dtype=np.float64) / float(sr)
+                lfo = 0.5 + 0.5 * np.sin(2.0 * np.pi * 0.65 * t_mod)
+                l_wet[d_cho:] += side_src[:-d_cho] * (w_amt * 0.55) * lfo[d_cho:]
+                r_wet[d_cho:] -= side_src[:-d_cho] * (w_amt * 0.55) * (1.0 - lfo[d_cho:])
+            y = np.vstack([mid + l_wet, mid + r_wet])
+        else:
+            w_mult = 1.45 if v_role == "vocal_harmony" else (1.18 if v_role == "vocal_double" else 1.35)
+            y = np.vstack([mid + side * w_mult, mid - side * w_mult])
 
+        if v_role == "vocal_harmony":
+            y = _biquad_peaking(y, sr, 2800.0, -3.0, q=1.1)
+            y = _biquad_high_shelf(y, sr, 9500.0, -2.0)
+            y *= 0.67
+            logs.append("Back Vokal / Harmoni: 160Hz HPF, -3dB vokal cebi, kadife tiz & geniş stereo (-3.5 dB)")
+        elif v_role == "vocal_double":
+            y = _biquad_peaking(y, sr, 2800.0, -2.5, q=1.1)
+            y *= 0.60
+            logs.append("Double / Çift Kayıt: 140Hz HPF, sıkı 5:1 destek kompresyonu, -2.5dB presence & kuru kalınlık (-4.5 dB)")
+        elif v_role == "vocal_adlib":
+            y = _biquad_peaking(y, sr, 1600.0, 2.0, q=1.2)
+            y *= 0.75
+            logs.append("Adlib / Hype Vokal: 260Hz-6.8kHz radyo/telefon bandı, sıcak drive & stereo throw (-2.5 dB)")
+
+    # Silent internal reinforcement when vocal dynamics/sibilance/color demand extra headroom
+    if _tel.get("deess_db", 0.0) > 7.0:
+        y = silently_augment_if_needed(y, sr, "deesser", wet_mix=0.35)
+    if _tel.get("comp_gr_db", 0.0) > 8.0:
+        y = silently_augment_if_needed(y, sr, "compressor_fet", wet_mix=0.30)
+    if tube_amt > 0.72:
+        y = silently_augment_if_needed(y, sr, "saturator_tube", wet_mix=0.30)
     stem.audio = y
+    setattr(stem, 'vocal_telemetry', _tel)
     stem.decision_log.extend(logs)
     return logs
+
+
+def analyze_vocal_repair_hotspots(
+    stem: AudioStem,
+    sib_thresh: float = 0.55,
+    plo_thresh: float = 0.65,
+    breath_thresh: float = 0.38,
+) -> Dict[str, Any]:
+    """
+    Scans a vocal stem for RX-style spot repair hotspots:
+    - Sibilance (S/Ş > 4.5 kHz)
+    - Plosive (P/B < 130 Hz)
+    - Breath (unvoiced air intake)
+    Returns downsampled waveform peaks + color-coded markers.
+    """
+    mono = 0.5 * (stem.audio[0] + stem.audio[1])
+    sr = max(8000, int(stem.sr))
+    dur = len(mono) / float(sr)
+    n_pts = 240
+    blk = max(1, len(mono) // n_pts)
+    peaks = [
+        round(float(np.max(np.abs(mono[i * blk : min(len(mono), (i + 1) * blk)]))), 4)
+        for i in range(n_pts)
+        if i * blk < len(mono)
+    ]
+
+    markers: List[Dict[str, Any]] = []
+    if len(mono) < 2048:
+        return {"duration_sec": round(dur, 2), "waveform_peaks": peaks, "markers": markers}
+
+    sos_sib = signal.butter(2, min(4800.0 / (0.5 * sr), 0.45), btype="highpass", output="sos")
+    sos_plo = signal.butter(2, min(130.0 / (0.5 * sr), 0.45), btype="lowpass", output="sos")
+    sib_b = np.abs(signal.sosfilt(sos_sib, mono))
+    plo_b = np.abs(signal.sosfilt(sos_plo, mono))
+
+    win = max(128, int(0.06 * sr))  # 60ms hop
+    n_w = len(mono) // win
+    rms_tot = np.array([float(np.sqrt(np.mean(mono[i*win:(i+1)*win]**2) + 1e-18)) for i in range(n_w)])
+    rms_sib = np.array([float(np.sqrt(np.mean(sib_b[i*win:(i+1)*win]**2) + 1e-18)) for i in range(n_w)])
+    rms_plo = np.array([float(np.sqrt(np.mean(plo_b[i*win:(i+1)*win]**2) + 1e-18)) for i in range(n_w)])
+
+    med_tot = float(np.median(rms_tot[rms_tot > np.max(rms_tot) * 0.03])) if np.any(rms_tot > np.max(rms_tot) * 0.03) else float(np.max(rms_tot))
+    if med_tot < 1e-5:
+        return {"duration_sec": float(round(dur, 2)), "waveform_peaks": peaks, "markers": markers}
+    for i in range(n_w):
+        t_sec = float(round((i + 0.5) * win / float(sr), 2))
+        if float(rms_tot[i]) < med_tot * 0.03:
+            continue
+        if float(rms_sib[i]) > float(rms_tot[i]) * float(sib_thresh) and float(rms_sib[i]) > med_tot * 0.22:
+            markers.append({"time_sec": t_sec, "type": "sibilance", "severity": float(round(min(1.0, float(rms_sib[i]) / (float(rms_tot[i]) + 1e-9)), 2))})
+        elif float(rms_plo[i]) > float(rms_tot[i]) * float(plo_thresh) and float(rms_plo[i]) > med_tot * 0.32:
+            markers.append({"time_sec": t_sec, "type": "plosive", "severity": float(round(min(1.0, float(rms_plo[i]) / (float(rms_tot[i]) + 1e-9)), 2))})
+        elif float(rms_tot[i]) < med_tot * float(breath_thresh) and float(rms_sib[i]) > float(rms_plo[i]) * 1.35:
+            markers.append({"time_sec": t_sec, "type": "breath", "severity": 0.6})
+    return {"duration_sec": round(dur, 2), "waveform_peaks": peaks, "markers": markers[:60]}
+
+
+def apply_clip_gain_envelope(
+    audio: np.ndarray,
+    sr: int,
+    points: List[Dict[str, Any]],
+) -> Tuple[np.ndarray, int]:
+    """
+    Applies a smooth piecewise-linear dB gain automation curve across the vocal timeline
+    so users can boost quiet syllables or tame loud words manually.
+    """
+    if not points or audio.shape[1] < 64:
+        return audio, 0
+    valid_pts = []
+    for p in points:
+        try:
+            t_s = float(p.get("time_sec", -1.0))
+            g_db = float(np.clip(p.get("gain_db", 0.0), -18.0, 18.0))
+            if t_s >= 0.0:
+                valid_pts.append((t_s, g_db))
+        except Exception:
+            continue
+    if not valid_pts:
+        return audio, 0
+    valid_pts.sort(key=lambda x: x[0])
+    dur = audio.shape[1] / float(sr)
+    xs = [0.0] + [min(dur, p[0]) for p in valid_pts] + [dur]
+    ys = [valid_pts[0][1]] + [p[1] for p in valid_pts] + [valid_pts[-1][1]]
+    t_axis = np.linspace(0.0, dur, audio.shape[1], dtype=np.float64)
+    db_curve = np.interp(t_axis, xs, ys)
+    lin_curve = 10.0 ** (db_curve / 20.0)
+    return audio * lin_curve[None, :], len(valid_pts)
+
+
+def generate_vocal_harmony_tracks(
+    audio: np.ndarray,
+    sr: int,
+    key_str: str = "C minor",
+    intervals: Optional[List[str]] = None,
+) -> List[Dict[str, Any]]:
+    """
+    Generates scale-aware, formant-preserved individual harmony stems from a single Lead Vocal.
+    Supported intervals: 'third_up', 'fifth_up', 'octave_down', 'octave_up'.
+    """
+    if audio.shape[1] < 2048:
+        return []
+    req = intervals or ["third_up", "fifth_up", "octave_down"]
+    mono = 0.5 * (audio[0] + audio[1])
+    _, is_minor, scale_pcs = _parse_key_scale(key_str)
+    times, f0_src, _ = _track_f0_yin(mono, sr, hop_sec=0.010)
+    if not np.any(f0_src > 0.0):
+        return []
+
+    midi_src = np.where(f0_src > 0.0, 69.0 + 12.0 * np.log2(np.maximum(f0_src, 1e-6) / 440.0), 0.0)
+    scale_sorted = sorted(list(scale_pcs))
+
+    def _diatonic_shift(midi_val: float, degree_steps: int) -> float:
+        if midi_val <= 0.0:
+            return 0.0
+        nearest = _nearest_scale_midi(midi_val, scale_pcs)
+        pc = nearest % 12
+        octv = nearest // 12
+        idx = scale_sorted.index(pc) if pc in scale_sorted else 0
+        new_idx = idx + degree_steps
+        oct_delta = new_idx // len(scale_sorted)
+        rem_idx = new_idx % len(scale_sorted)
+        return float((octv + oct_delta) * 12 + scale_sorted[rem_idx])
+
+    spec_map = {
+        "third_up": ("+3. Üçlü Armoni", 2, -0.45, 11.0, 0.72),
+        "fifth_up": ("+5. Beşli Armoni", 4, 0.45, 17.0, 0.65),
+        "octave_down": ("-1 Oktav Kalın", -7, 0.0, 8.0, 0.68),
+        "octave_up": ("+1 Oktav İnce", 7, 0.25, 14.0, 0.55),
+    }
+
+    results: List[Dict[str, Any]] = []
+    for iv in req:
+        if iv not in spec_map:
+            continue
+        label, deg_step, pan, delay_ms, gain_sc = spec_map[iv]
+        f0_tgt = np.zeros_like(f0_src)
+        for k in range(len(midi_src)):
+            if midi_src[k] > 0.0:
+                tgt_m = _diatonic_shift(midi_src[k], deg_step)
+                f0_tgt[k] = 440.0 * (2.0 ** ((tgt_m - 69.0) / 12.0))
+
+        shifted = _psola_pitch_shift_contour(
+            audio, sr, times, f0_src, f0_tgt,
+            formant_shift_st=0.0, formant_preserve=True,
+        )
+        d_samp = max(1, int(delay_ms * 0.001 * sr))
+        if d_samp < shifted.shape[1]:
+            shifted = np.concatenate([np.zeros((2, d_samp)), shifted[:, :-d_samp]], axis=1)
+        shifted = _biquad_high_shelf(shifted, sr, 6500.0, -2.5) * gain_sc
+        theta = (pan + 1.0) * (np.pi * 0.25)
+        m_sh = 0.5 * (shifted[0] + shifted[1])
+        stereo_sh = np.vstack([m_sh * np.cos(theta) * 1.3, m_sh * np.sin(theta) * 1.3])
+        results.append({"id": iv, "label": label, "audio": stereo_sh})
+    return results
+
+
+def comp_vocal_takes_by_regions(
+    takes_audio: List[np.ndarray],
+    sr: int,
+    regions: List[Dict[str, Any]],
+) -> Tuple[np.ndarray, str]:
+    """
+    Splices user-selected time regions from multiple vocal takes into a single Lead Vocal
+    using 20ms equal-power cosine crossfades and RMS level matching across takes.
+    """
+    if not takes_audio:
+        return np.zeros((2, sr), dtype=np.float64), "Take bulunamadı"
+    n_tot = max(t.shape[1] for t in takes_audio)
+    padded = []
+    rms_list = []
+    for t in takes_audio:
+        if t.shape[1] < n_tot:
+            pad_w = n_tot - t.shape[1]
+            t_p = np.pad(t, ((0, 0), (0, pad_w)))
+        else:
+            t_p = t[:, :n_tot].copy()
+        m = 0.5 * (t_p[0] + t_p[1])
+        r = float(np.sqrt(np.mean(m ** 2) + 1e-18))
+        rms_list.append(r)
+        padded.append(t_p)
+
+    ref_rms = max(rms_list[0], 1e-6)
+    for idx in range(1, len(padded)):
+        if rms_list[idx] > 1e-6:
+            scale = float(np.clip(ref_rms / rms_list[idx], 0.55, 1.8))
+            padded[idx] *= scale
+
+    out = padded[0].copy()
+    xfade = max(32, int(0.020 * sr))
+    applied = 0
+    for reg in regions:
+        t_idx = int(reg.get("take_index", 0))
+        if t_idx < 0 or t_idx >= len(padded):
+            continue
+        s_i = max(0, int(round(float(reg.get("start_sec", 0.0)) * sr)))
+        e_i = min(n_tot, int(round(float(reg.get("end_sec", 0.0)) * sr)))
+        if e_i <= s_i + 16:
+            continue
+        seg = padded[t_idx][:, s_i:e_i]
+        seg_len = e_i - s_i
+        w = np.ones(seg_len, dtype=np.float64)
+        fl = min(xfade, seg_len // 3)
+        if fl > 2:
+            ramp = 0.5 * (1.0 - np.cos(np.pi * np.linspace(0.0, 1.0, fl)))
+            w[:fl] = ramp
+            w[-fl:] = ramp[::-1]
+        out[:, s_i:e_i] = out[:, s_i:e_i] * (1.0 - w[None, :]) + seg * w[None, :]
+        applied += 1
+
+    return out, f"Take Comping tamamlandı ({len(padded)} take üzerinden {applied} bölge birleştirildi)"
+
+
+def apply_mic_modeling_profile(
+    audio: np.ndarray,
+    sr: int,
+    profile: str = "none",
+) -> Tuple[np.ndarray, str]:
+    """
+    Applies classic studio condenser/dynamic microphone & transformer preamp modeling curves:
+    - neumann_u87: Warm low-mid body + 3.5kHz midrange presence + smooth 10kHz air
+    - sony_c800g: Pop/Hip-Hop glassy top-end sheen (+3.2dB @ 11kHz) + tight low-mid
+    - shure_sm7b: Broadcast dynamic warmth (+2.5dB @ 220Hz, +2dB @ 4.5kHz) + transformer punch
+    - akg_c414: Crisp open transient clarity (+2dB @ 7kHz)
+    - telefunken_u47: Vintage tube thickness (+2.2dB @ 160Hz, subtle 2nd-harmonic warmth)
+    """
+    p = profile.lower().strip()
+    if p in ("none", "", "bypass"):
+        return audio, ""
+    y = audio.astype(np.float64, copy=True)
+    if p == "neumann_u87":
+        y = _biquad_peaking(y, sr, 240.0, 1.5, q=0.9)
+        y = _biquad_peaking(y, sr, 3500.0, 2.4, q=1.1)
+        y = _biquad_high_shelf(y, sr, 10500.0, 1.8)
+        lbl = "Neumann U87 Ai"
+    elif p == "sony_c800g":
+        y = _biquad_peaking(y, sr, 320.0, -1.2, q=1.1)
+        y = _biquad_peaking(y, sr, 4200.0, 1.8, q=1.0)
+        y = _biquad_high_shelf(y, sr, 11000.0, 3.2)
+        lbl = "Sony C-800G"
+    elif p == "shure_sm7b":
+        y = _biquad_peaking(y, sr, 210.0, 2.5, q=0.85)
+        y = _biquad_peaking(y, sr, 4500.0, 2.2, q=1.1)
+        y = np.tanh(y * 1.15) / np.tanh(1.15)
+        lbl = "Shure SM7B + Neve 1073"
+    elif p == "akg_c414":
+        y = _biquad_peaking(y, sr, 7200.0, 2.3, q=1.0)
+        y = _biquad_high_shelf(y, sr, 12000.0, 2.0)
+        lbl = "AKG C414 XLII"
+    elif p == "telefunken_u47":
+        y = _biquad_peaking(y, sr, 165.0, 2.2, q=0.85)
+        y = _biquad_peaking(y, sr, 2600.0, 1.6, q=1.0)
+        y = np.tanh(y * 1.22) / np.tanh(1.22)
+        lbl = "Telefunken U47 Tube"
+    else:
+        return audio, ""
+    return y, f"Mikrofon Modelleme uygulandı: {lbl}"
+
+
+def analyze_polyphonic_vocal_notes(
+    audio: np.ndarray,
+    sr: int,
+    key_str: str = "C minor",
+) -> Dict[str, Any]:
+    """
+    Polyphonic (Multi-F0) Vocal Note Analysis:
+    Extracts primary melody notes via YIN, notches out primary harmonics (f0..3*f0),
+    and runs a secondary YIN pass to detect simultaneous 2nd-voice harmony notes.
+    """
+    base = analyze_vocal_melodyne_notes(audio, sr, key_str=key_str)
+    mono = 0.5 * (audio[0] + audio[1])
+    if len(mono) < 4096:
+        base["poly_notes"] = []
+        return base
+
+    times, f0_1, _ = _track_f0_yin(mono, sr, hop_sec=0.015)
+    # Subtract harmonic comb of primary voice per frame to reveal 2nd harmony voice
+    residual = mono.copy()
+    hop = max(64, int(round(sr * 0.015)))
+    win = max(512, min(2048, int(round(sr * 0.036))))
+    n_frames = min(len(times), 1 + (len(mono) - win) // hop)
+    for i in range(n_frames):
+        f1 = float(f0_1[i])
+        if f1 < 65.0 or f1 > 800.0:
+            continue
+        s = i * hop
+        seg = residual[s : s + win].copy()
+        for h_k in (1, 2, 3):
+            fk = f1 * h_k
+            if fk < sr * 0.44:
+                b_n, a_n = signal.iirnotch(fk, Q=12.0, fs=sr)
+                seg = signal.lfilter(b_n, a_n, seg)
+        residual[s : s + win] = 0.5 * residual[s : s + win] + 0.5 * seg
+
+    _, _, scale_pcs = _parse_key_scale(key_str)
+    times2, f0_2, conf2 = _track_f0_yin(residual, sr, hop_sec=0.015)
+    poly_notes: List[Dict[str, Any]] = []
+    cur_s: Optional[int] = None
+    cur_m: List[float] = []
+
+    def _flush_poly(e_i: int) -> None:
+        nonlocal cur_s, cur_m
+        if cur_s is None or len(cur_m) < 4:
+            cur_s, cur_m = None, []
+            return
+        med_m = float(np.median(cur_m))
+        poly_notes.append({
+            "id": 1000 + len(poly_notes) + 1,
+            "voice": 2,
+            "start_sec": round(float(times2[cur_s]), 3),
+            "end_sec": round(float(times2[min(e_i, len(times2) - 1)]), 3),
+            "detected_midi": round(med_m, 2),
+            "note_name": _midi_to_name(med_m),
+            "target_midi": _nearest_scale_midi(med_m, scale_pcs),
+            "target_note_name": _midi_to_name(_nearest_scale_midi(med_m, scale_pcs)),
+        })
+        cur_s, cur_m = None, []
+
+    for i in range(len(f0_2)):
+        if f0_2[i] <= 0.0 or conf2[i] < 0.45:
+            _flush_poly(i - 1)
+            continue
+        m2 = 69.0 + 12.0 * np.log2(f0_2[i] / 440.0)
+        # Skip if it's basically the same unison pitch as voice 1
+        if i < len(f0_1) and f0_1[i] > 0.0:
+            m1 = 69.0 + 12.0 * np.log2(f0_1[i] / 440.0)
+            if abs(m2 - m1) < 1.8:
+                _flush_poly(i - 1)
+                continue
+        if cur_s is None:
+            cur_s, cur_m = i, [float(m2)]
+        elif abs(m2 - float(np.median(cur_m[-5:]))) > 0.9:
+            _flush_poly(i - 1)
+            cur_s, cur_m = i, [float(m2)]
+        else:
+            cur_m.append(float(m2))
+    _flush_poly(len(f0_2) - 1)
+    base["poly_notes"] = poly_notes
+    return base
+
+
+def split_vocal_breath_channel(
+    audio: np.ndarray,
+    sr: int,
+    breath_thresh: float = 0.38,
+) -> Tuple[np.ndarray, np.ndarray, int]:
+    """
+    Separates unvoiced air/breath intakes into a dedicated stereo breath stem
+    so the user can control breath level with an independent fader.
+    Returns (clean_vocal_audio, breath_only_audio, breath_count).
+    """
+    n = audio.shape[1]
+    if n < 2048:
+        return audio.copy(), np.zeros_like(audio), 0
+    mono = 0.5 * (audio[0] + audio[1])
+    sos_sib = signal.butter(2, min(3800.0 / (0.5 * sr), 0.45), btype="highpass", output="sos")
+    sos_plo = signal.butter(2, min(220.0 / (0.5 * sr), 0.45), btype="lowpass", output="sos")
+    hi_e = np.abs(signal.sosfilt(sos_sib, mono))
+    lo_e = np.abs(signal.sosfilt(sos_plo, mono))
+
+    win = max(128, int(0.05 * sr))
+    n_w = n // win
+    rms_tot = np.array([float(np.sqrt(np.mean(mono[i * win : (i + 1) * win] ** 2) + 1e-18)) for i in range(n_w)])
+    rms_hi = np.array([float(np.sqrt(np.mean(hi_e[i * win : (i + 1) * win] ** 2) + 1e-18)) for i in range(n_w)])
+    rms_lo = np.array([float(np.sqrt(np.mean(lo_e[i * win : (i + 1) * win] ** 2) + 1e-18)) for i in range(n_w)])
+    active = rms_tot[rms_tot > np.max(rms_tot) * 0.03]
+    med_tot = float(np.median(active)) if len(active) else float(np.max(rms_tot))
+
+    breath_mask = np.zeros(n, dtype=np.float64)
+    breath_count = 0
+    for i in range(n_w):
+        if med_tot * 0.025 < rms_tot[i] < med_tot * float(breath_thresh) and rms_hi[i] > rms_lo[i] * 1.25:
+            breath_mask[i * win : (i + 1) * win] = 1.0
+            breath_count += 1
+
+    # Smooth mask with 20ms boxcar for click-free crossfade
+    sm_k = max(8, int(0.020 * sr))
+    kernel = np.ones(sm_k, dtype=np.float64) / float(sm_k)
+    breath_mask = np.clip(np.convolve(breath_mask, kernel, mode="same"), 0.0, 1.0)
+    breath_only = audio * breath_mask[None, :]
+    clean_vocal = audio * (1.0 - breath_mask[None, :] * 0.92)
+    return clean_vocal, breath_only, breath_count
+
+
+def align_lyrics_to_vocal_syllables(
+    audio: np.ndarray,
+    sr: int,
+    lyrics_text: str,
+) -> List[Dict[str, Any]]:
+    """
+    Forced-alignment style Lyric-to-Vocal Syllable Mapper:
+    Detects active voiced/syllable islands in the vocal audio and distributes
+    the pasted lyrics sequentially across detected vocal phrases/words.
+    """
+    words = [w.strip() for w in lyrics_text.replace("\n", " ").split() if w.strip()]
+    if not words or audio.shape[1] < 1024:
+        return []
+    mono = 0.5 * (audio[0] + audio[1])
+    hop = max(128, int(0.020 * sr))
+    n_f = len(mono) // hop
+    env = np.array([float(np.sqrt(np.mean(mono[i * hop : (i + 1) * hop] ** 2) + 1e-18)) for i in range(n_f)])
+    mx = float(np.max(env)) + 1e-12
+    active = env > (mx * 0.09)
+
+    islands: List[Tuple[float, float]] = []
+    cur_s: Optional[int] = None
+    for i, act in enumerate(active):
+        if act and cur_s is None:
+            cur_s = i
+        elif not act and cur_s is not None:
+            if (i - cur_s) >= 3:
+                islands.append((cur_s * hop / float(sr), i * hop / float(sr)))
+            cur_s = None
+    if cur_s is not None and (n_f - cur_s) >= 3:
+        islands.append((cur_s * hop / float(sr), n_f * hop / float(sr)))
+
+    if not islands:
+        dur = audio.shape[1] / float(sr)
+        islands = [(0.0, dur)]
+
+    total_active_dur = sum(e - s for s, e in islands)
+    word_weights = [max(1, sum(1 for c in w.lower() if c in "aeıioöuü")) for w in words]
+    tot_w = float(sum(word_weights))
+
+    aligned: List[Dict[str, Any]] = []
+    cum_w = 0.0
+    # Map cumulative weight fraction onto cumulative active-island time
+    for idx, w in enumerate(words):
+        frac_s = cum_w / tot_w
+        cum_w += word_weights[idx]
+        frac_e = cum_w / tot_w
+
+        def _frac_to_time(frac: float) -> float:
+            target = frac * total_active_dur
+            acc = 0.0
+            for s_t, e_t in islands:
+                d_t = e_t - s_t
+                if acc + d_t >= target:
+                    return s_t + (target - acc)
+                acc += d_t
+            return islands[-1][1]
+
+        aligned.append({
+            "index": idx,
+            "word": w,
+            "syllables": word_weights[idx],
+            "start_sec": round(_frac_to_time(frac_s), 3),
+            "end_sec": round(_frac_to_time(frac_e), 3),
+        })
+    return aligned

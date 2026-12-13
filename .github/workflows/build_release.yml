@@ -1,0 +1,123 @@
+name: Distorted Studio Multi-Platform Build & Release
+
+on:
+  push:
+    branches: [ main, master ]
+    tags: [ 'v*' ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows-app:
+    name: Build Windows Desktop App (.exe)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install Python Dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller
+      - name: Build Windows Executable
+        shell: cmd
+        run: |
+          pyinstaller --noconfirm --onefile --windowed ^
+            --name "DistortedStudio" ^
+            --icon "desktop_exe/distorted_studio.ico" ^
+            --add-data "templates;templates" ^
+            --add-data "dsp;dsp" ^
+            --add-data "mobile_pydroid;mobile_pydroid" ^
+            desktop_exe/desktop_app.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DistortedStudio-Windows-EXE
+          path: dist/DistortedStudio.exe
+
+  build-macos-app:
+    name: Build macOS Desktop App (.app)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install Python Dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller
+      - name: Build macOS App Bundle
+        run: |
+          pyinstaller --noconfirm --windowed \
+            --name "DistortedStudio" \
+            --icon "desktop_exe/distorted_studio_icon.png" \
+            --add-data "templates:templates" \
+            --add-data "dsp:dsp" \
+            --add-data "mobile_pydroid:mobile_pydroid" \
+            desktop_exe/desktop_app.py
+          cd dist && zip -r DistortedStudio_macOS.zip DistortedStudio.app
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DistortedStudio-macOS-App
+          path: dist/DistortedStudio_macOS.zip
+
+  build-vst3-windows:
+    name: Build Distorted Bridge VST3 (Windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure CMake (JUCE 8)
+        run: cmake -S daw_plugin -B daw_plugin/build -DCMAKE_BUILD_TYPE=Release
+      - name: Build VST3 & Standalone
+        run: cmake --build daw_plugin/build --config Release --parallel
+      - name: Package Windows VST3
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist_vst_win | Out-Null
+          Get-ChildItem -Path daw_plugin/build -Recurse -Include *.vst3,*.exe | Where-Object { $_.FullName -match "artefacts" } | ForEach-Object {
+            Copy-Item $_.FullName -Destination dist_vst_win -Recurse -Force
+          }
+          Compress-Archive -Path dist_vst_win/* -DestinationPath DistortedBridge_Windows_VST3.zip -Force
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DistortedBridge-Windows-VST3
+          path: DistortedBridge_Windows_VST3.zip
+
+  build-vst3-au-macos:
+    name: Build Distorted Bridge VST3 & AU (macOS)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure CMake (JUCE 8 Universal)
+        run: cmake -S daw_plugin -B daw_plugin/build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
+      - name: Build VST3, AU & Standalone
+        run: cmake --build daw_plugin/build --config Release --parallel
+      - name: Package macOS VST3 & AU
+        run: |
+          mkdir -p dist_vst_mac
+          find daw_plugin/build -path "*artefacts*" \( -name "*.vst3" -o -name "*.component" -o -name "*.app" \) -maxdepth 6 -exec cp -R {} dist_vst_mac/ \;
+          cd dist_vst_mac && zip -r ../DistortedBridge_macOS_VST3_AU.zip .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DistortedBridge-macOS-VST3-AU
+          path: DistortedBridge_macOS_VST3_AU.zip
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: [build-windows-app, build-macos-app, build-vst3-windows, build-vst3-au-macos]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release_assets
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            release_assets/DistortedStudio-Windows-EXE/DistortedStudio.exe
+            release_assets/DistortedStudio-macOS-App/DistortedStudio_macOS.zip
+            release_assets/DistortedBridge-Windows-VST3/DistortedBridge_Windows_VST3.zip
+            release_assets/DistortedBridge-macOS-VST3-AU/DistortedBridge_macOS_VST3_AU.zip

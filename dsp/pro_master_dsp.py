@@ -150,3 +150,40 @@ def calibrate_loudness_2pass(
 
     stats1["integrated_lufs"] = round(float(lufs_after_1), 2)
     return lim1, stats1
+
+
+def match_dynamic_crest_and_width(
+    audio: np.ndarray,
+    ref_audio: np.ndarray,
+    sr: int,
+    strength: float = 0.55,
+) -> Tuple[np.ndarray, str]:
+    """
+    Deep Dynamic Reference Matching:
+    Matches not just EQ/LUFS, but also Stereo Side-to-Mid Width Ratio and
+    Dynamic Crest Factor (transient punch vs glue) of the reference track.
+    """
+    if ref_audio is None or ref_audio.shape[1] < 2048 or audio.shape[1] < 2048:
+        return audio, ""
+    strength = float(np.clip(strength, 0.0, 1.0))
+    y = audio.astype(np.float64, copy=True)
+
+    # 1. Stereo Width Match
+    mid_y = 0.5 * (y[0] + y[1])
+    side_y = 0.5 * (y[0] - y[1])
+    mid_r = 0.5 * (ref_audio[0] + ref_audio[1])
+    side_r = 0.5 * (ref_audio[0] - ref_audio[1])
+    w_y = float(np.sqrt(np.mean(side_y ** 2) + 1e-18)) / float(np.sqrt(np.mean(mid_y ** 2) + 1e-18) + 1e-9)
+    w_r = float(np.sqrt(np.mean(side_r ** 2) + 1e-18)) / float(np.sqrt(np.mean(mid_r ** 2) + 1e-18) + 1e-9)
+    target_w = 1.0 + (float(np.clip(w_r / max(1e-4, w_y), 0.72, 1.38)) - 1.0) * strength
+    y = np.vstack([mid_y + side_y * target_w, mid_y - side_y * target_w])
+
+    # 2. Crest Factor (Transient Punch vs Glue) Match
+    crest_y = float(np.max(np.abs(mid_y)) + 1e-9) / float(np.sqrt(np.mean(mid_y ** 2) + 1e-18) + 1e-9)
+    crest_r = float(np.max(np.abs(mid_r)) + 1e-9) / float(np.sqrt(np.mean(mid_r ** 2) + 1e-18) + 1e-9)
+    if crest_y > crest_r * 1.12:
+        # Reference is punchier/denser -> gentle soft-clip glue
+        drv = 1.0 + 0.45 * strength
+        y = np.tanh(y * drv) / np.tanh(drv)
+
+    return y, f"Derin Referans Eşleme: Stereo genişlik x{target_w:.2f}, dinamik crest hizalandı"

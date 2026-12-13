@@ -46,6 +46,33 @@ else:
 if _ROOT_DIR not in sys.path:
     sys.path.insert(0, _ROOT_DIR)
 
+from dsp.musical_analysis import promote_single_beat_stem, refine_vocal_subroles
+from dsp.onnx_neural_engine import MODELS_DIR, get_neural_status
+from dsp.pro_vocal_suite import align_vocal_dtw_fine, auto_comp_double_vocals, process_master_vocal_bus, track_beat_chord_progression
+from dsp.vocal_engine import (analyze_vocal_repair_hotspots, generate_vocal_harmony_tracks, comp_vocal_takes_by_regions, analyze_polyphonic_vocal_notes, split_vocal_breath_channel, align_lyrics_to_vocal_syllables)
+from dsp.onnx_neural_engine import start_curated_onnx_download, get_download_progress
+from dsp.vst_host_scanner import scan_vst_directory, load_vst_catalog
+from dsp.pro_master_dsp import match_dynamic_crest_and_width
+from dsp.sampler_sequencer import (
+    detect_oneshot_root_midi,
+    detect_transient_slices,
+    midi_to_note_name,
+    render_advanced_step_sequencer,
+    render_piano_roll_melody,
+    render_playlist_arrangement,
+    apply_playlist_automation,
+    export_notes_to_midi_bytes,
+    _resample_oneshot,
+    _time_stretch_keep_pitch,
+)
+from dsp.flagship_v6_engine import (
+    apply_32band_spectral_trackspacer,
+    apply_linear_phase_multiband_and_8x_limiter,
+    apply_stem_timeline_offsets,
+    apply_vinyl_elliptical_protection,
+    clone_reference_dynamics_and_width,
+    render_atmos_binaural_preview,
+)
 from dsp import (
     GENRE_PROFILES,
     AudioStem,
@@ -133,6 +160,20 @@ from dsp import (
     get_device_hwid,
     detect_debugger_or_tamper,
     verify_signed_license_token,
+    detect_running_daws,
+    scan_bridge_folder,
+    parse_reaper_rpp,
+    open_folder_in_os,
+    classify_stem_by_dsp,
+    get_default_bridge_dir,
+    parse_ableton_als,
+    parse_fl_studio_flp,
+    analyze_channel_baked_fx,
+    apply_dynamic_resonance_suppressor,
+    apply_perceptual_tonal_balance,
+    apply_console_tape_character,
+    audit_streaming_platforms,
+    generate_ai_mix_assistant_plan,
 )
 
 import sys
@@ -143,7 +184,42 @@ DNA_FILE = os.path.join(APP_DATA_DIR, "producer_dna.json")
 os.makedirs(WORK_DIR, exist_ok=True)
 
 SESSIONS: Dict[str, Dict[str, object]] = {}
-COLAB_ROOMS: Dict[str, Dict[str, Any]] = {}
+COLAB_ROOMS_FILE = os.path.join(APP_DATA_DIR, "colab_rooms.json")
+def _load_colab_rooms() -> Dict[str, Dict[str, Any]]:
+    try:
+        if os.path.exists(COLAB_ROOMS_FILE):
+            with open(COLAB_ROOMS_FILE, "r", encoding="utf-8") as rf:
+                data = json.load(rf)
+                if isinstance(data, dict):
+                    return data
+    except Exception:
+        pass
+    return {}
+
+def _save_colab_rooms() -> None:
+    try:
+        os.makedirs(APP_DATA_DIR, exist_ok=True)
+        slim = {}
+        for k, v in COLAB_ROOMS.items():
+            slim[k] = {
+                "code": v.get("code", k),
+                "pin": v.get("pin", ""),
+                "members": v.get("members", []),
+                "events": (v.get("events") or [])[-80:],
+            }
+        with open(COLAB_ROOMS_FILE, "w", encoding="utf-8") as wf:
+            json.dump(slim, wf, ensure_ascii=False)
+    except Exception:
+        pass
+
+COLAB_ROOMS: Dict[str, Dict[str, Any]] = _load_colab_rooms()
+_LAST_TTL_CLEANUP = 0.0
+_NATIVE_REC_STATE: Dict[str, Any] = {"recording": False, "frames": [], "sr": 48000, "stream": None}
+DAW_PLUGIN_BUFFER: List[Dict[str, Any]] = []
+DAW_LIVE_INSTANCES: Dict[str, Dict[str, Any]] = {}
+DAW_REMOTE_COMMANDS: Dict[str, Dict[str, Any]] = {}
+DAW_PLUGIN_DIR = os.path.join(APP_DATA_DIR, "daw_plugin_ingest")
+os.makedirs(DAW_PLUGIN_DIR, exist_ok=True)
 DNA = ProducerDNA(DNA_FILE)
 
 import urllib.request
@@ -152,8 +228,8 @@ import tempfile
 def _load_local_version_meta():
     vpath = os.path.join(BASE_DIR, "version.json")
     default = {
-        "engine_version": "1.0.0",
-        "ui_version": "1.0.0",
+        "engine_version": "9.1.0",
+        "ui_version": "9.1.0",
         "manifest_url": "https://raw.githubusercontent.com/noizcraft808/distortedstudio/main/version.json",
         "ui_url": "https://raw.githubusercontent.com/noizcraft808/distortedstudio/main/templates/index.html",
         "installer_url": "https://github.com/noizcraft808/distortedstudio/releases/latest/download/DistortedStudio_Setup.exe",
@@ -586,7 +662,16 @@ class MixRequest:
     enable_z_depth: bool = True
     enable_drum_resynth: bool = True
     export_atmos_adm: bool = False
+    daw_signal_mode: str = "dry"
+    soothe_amount: float = 0.45
+    tonal_balance_amount: float = 0.45
+    console_profile: str = "ssl_4000"
+    stem_roles: Dict[str, str] = field(default_factory=dict)
     stem_gains: Dict[str, float] = field(default_factory=dict)
+    stem_pans: Dict[str, float] = field(default_factory=dict)
+    stem_timeline: Dict[str, Dict[str, float]] = field(default_factory=dict)
+    label_delivery_pack: bool = False
+    vinyl_elliptical: bool = False
     macros: Dict[str, float] = field(
         default_factory=lambda: {
             "punch": 0.5,
@@ -775,6 +860,7 @@ def _build_export_bundle(
     hook_15s_path: str,
     report_txt: str,
     allow_wav_24bit: bool = True,
+    label_delivery_files: Optional[List[Tuple[str, str]]] = None,
 ) -> Tuple[str, bool]:
     import shutil
     import subprocess
@@ -833,6 +919,9 @@ def _build_export_bundle(
         if allow_wav_24bit:
             for sp, arc in stem_files:
                 zf.write(sp, arc)
+            for lp, larc in (label_delivery_files or []):
+                if os.path.exists(lp):
+                    zf.write(lp, larc)
         else:
             zf.writestr(
                 "PRO_PLANA_GEC.txt",
@@ -843,7 +932,24 @@ def _build_export_bundle(
     return bundle_path, has_mp3
 
 
+def _cleanup_expired_sessions(max_age_sec: int = 86400) -> None:
+    global _LAST_TTL_CLEANUP
+    now = time.time()
+    if now - _LAST_TTL_CLEANUP < 600:
+        return
+    _LAST_TTL_CLEANUP = now
+    try:
+        import shutil
+        if os.path.isdir(WORK_DIR):
+            for entry in os.listdir(WORK_DIR):
+                ep = os.path.join(WORK_DIR, entry)
+                if os.path.isdir(ep) and (now - os.path.getmtime(ep)) > max_age_sec:
+                    shutil.rmtree(ep, ignore_errors=True)
+    except Exception:
+        pass
+
 def _get_session(session_id: str) -> Dict[str, object]:
+    _cleanup_expired_sessions()
     if session_id not in SESSIONS:
         sess_dir = os.path.join(WORK_DIR, session_id)
         os.makedirs(sess_dir, exist_ok=True)
@@ -932,6 +1038,13 @@ def _run_automix(req: MixRequest) -> Dict[str, Any]:
     _apply_manual_analysis_override(analysis, work_stems, req.manual_bpm, req.manual_key)
     prof = GENRE_PROFILES.get(req.genre, GENRE_PROFILES["trap"])
     sr = work_stems[0].sr
+    if req.stem_roles:
+        for _st_r in work_stems:
+            if _st_r.name in req.stem_roles and str(req.stem_roles[_st_r.name]).strip():
+                _st_r.role = str(req.stem_roles[_st_r.name]).strip()
+    promote_single_beat_stem(work_stems)
+    if req.stem_timeline:
+        apply_stem_timeline_offsets(work_stems, req.stem_timeline, sr)
     vocal_info = analyze_vocal_presence(work_stems)
 
     # Ham (Before) ses toplami: Loudness-matched A/B kiyaslama icin
@@ -960,10 +1073,23 @@ def _run_automix(req: MixRequest) -> Dict[str, Any]:
             for _vn in align_vocal_stacks_vocalign(work_stems, vocal_info.get("vocal_stems", []), sr, amount=_va_amt):
                 if work_stems:
                     work_stems[0].decision_log.append(_vn)
+            for _dtw_n in align_vocal_dtw_fine(work_stems, vocal_info.get("vocal_stems", []), sr, amount=_va_amt):
+                if work_stems:
+                    work_stems[0].decision_log.append(_dtw_n)
+        auto_comp_double_vocals(work_stems, sr)
         if bool((req.vocal_settings or {}).get("vocal_beat_drop", False)):
             for _bdn in apply_vocal_punchline_beat_drop(work_stems, vocal_info.get("vocal_stems", []), analysis, sr):
                 if work_stems:
                     work_stems[0].decision_log.append(_bdn)
+    _chord_tl = []
+    if vocal_info.get("has_vocal_recording"):
+        _beat_ref = next((s for s in work_stems if s.role == "beat" and not s.diagnostics.is_empty), None) or next((s for s in work_stems if s.role in ("melody", "piano", "keys", "synth") and not s.diagnostics.is_empty), None)
+        if _beat_ref is not None:
+            _chord_tl = track_beat_chord_progression(_beat_ref.audio, sr, bpm=analysis.bpm)
+    _voc_cfg = dict(req.vocal_settings or {})
+    if _chord_tl:
+        _voc_cfg["chord_timeline"] = _chord_tl
+
     for st in work_stems:
         if st.name in vocal_info.get("vocal_stems", []):
             _np_amt = float((req.vocal_settings or {}).get("vocal_noise_print", 0.35))
@@ -971,11 +1097,28 @@ def _run_automix(req: MixRequest) -> Dict[str, Any]:
                 apply_spectral_noise_print(st, strength=_np_amt)
             if bool((req.vocal_settings or {}).get("vocal_strip_silence", True)):
                 apply_strip_silence_zero_click(st)
-            apply_vocal_arrangement_fx(st, analysis, vocal_settings=req.vocal_settings)
-            process_vocal_recording_chain(st, bpm=analysis.bpm, key_str=analysis.key, vocal_settings=req.vocal_settings)
+            apply_vocal_arrangement_fx(st, analysis, vocal_settings=_voc_cfg)
+            if float(_voc_cfg.get("vocal_debleed", 0.0)) > 0.03 and "beat_ref_audio" not in _voc_cfg:
+                _non_voc = [b for b in stems if b.role not in ("vocal_lead", "vocal_double", "vocal_harmony", "vocal_adlib") and not b.diagnostics.is_empty]
+                if _non_voc:
+                    _m_len = min(b.audio.shape[1] for b in _non_voc)
+                    _b_sum = np.zeros((2, _m_len), dtype=np.float64)
+                    for _nb in _non_voc:
+                        _b_sum += _nb.audio[:, :_m_len]
+                    _voc_cfg["beat_ref_audio"] = _b_sum
+            process_vocal_recording_chain(st, bpm=analysis.bpm, key_str=analysis.key, vocal_settings=_voc_cfg)
+        if req.stem_roles and st.name in req.stem_roles:
+            st.role = str(req.stem_roles[st.name])
         if st.name == hero_info.get("hero_stem"):
             continue
+        if req.workflow_mode == "daw_bridge" and req.daw_signal_mode == "wet":
+            continue
         process_channel_by_role(st, bpm=analysis.bpm, macros=req.macros)
+
+    if vocal_info.get("has_vocal_recording") and bool((req.vocal_settings or {}).get("vocal_bus_glue", True)):
+        for _vbn in process_master_vocal_bus(work_stems, vocal_info.get("vocal_stems", []), sr, warmth=float(req.macros.get("warmth", 0.5))):
+            if work_stems:
+                work_stems[0].decision_log.append(_vbn)
 
     kick = next((s for s in work_stems if s.role == "kick" and not s.diagnostics.is_empty), None)
     sub808 = next((s for s in work_stems if s.role == "808" and not s.diagnostics.is_empty), None)
@@ -1003,9 +1146,10 @@ def _run_automix(req: MixRequest) -> Dict[str, Any]:
         if st.role in {"melody", "pad"}:
             detect_and_duck_melody_bass_clash(st, analysis.pitch_808_hz)
         key_aware_resonance_check(st, analysis)
-        layer_or_reinforce_weak_sample(st, analysis, enable_reinforce=req.reinforce_weak_samples)
-        if req.hit_level_automation:
-            apply_hit_level_automation(st, amount=0.55)
+        if st.role != "beat":
+            layer_or_reinforce_weak_sample(st, analysis, enable_reinforce=req.reinforce_weak_samples)
+            if req.hit_level_automation:
+                apply_hit_level_automation(st, amount=0.55)
     align_kick_808(kick, sub808, bpm=analysis.bpm)
     for _note in sub_sample_phase_lock(work_stems, sr):
         if work_stems:
@@ -1025,11 +1169,26 @@ def _run_automix(req: MixRequest) -> Dict[str, Any]:
         for _pnote in carve_dynamic_vocal_pocket_on_stems(work_stems, vocal_info.get("vocal_stems", []), sr, depth=_pocket_depth):
             if work_stems:
                 work_stems[0].decision_log.append(_pnote)
+        for _ts_note in apply_32band_spectral_trackspacer(work_stems, vocal_info.get("vocal_stems", []), sr, depth=_pocket_depth):
+            if work_stems:
+                work_stems[0].decision_log.append(_ts_note)
     matrix = compute_masking_matrix(work_stems)
     demask_logs = apply_dynamic_demasking(work_stems, matrix)
     spatial_logs = process_spatial_stage(
         work_stems, genre_width_mult=float(prof["width_mult"]), macro_width=float(req.macros.get("width", 0.5))
     )
+    if req.stem_pans:
+        for _st_p in work_stems:
+            if _st_p.locked or _st_p.diagnostics.is_empty:
+                continue
+            _p_val = float(req.stem_pans.get(_st_p.name, 0.0))
+            if abs(_p_val) >= 0.02:
+                _p_val = float(np.clip(_p_val, -0.85, 0.85))
+                _theta = (_p_val + 1.0) * (np.pi * 0.25)
+                _lg = float(np.cos(_theta) * np.sqrt(2.0))
+                _rg = float(np.sin(_theta) * np.sqrt(2.0))
+                _st_p.audio = np.vstack([_st_p.audio[0] * _lg, _st_p.audio[1] * _rg])
+                _st_p.decision_log.append(f"Konsol Pan: {'Sağ' if _p_val > 0 else 'Sol'} %{int(abs(_p_val)*100)}")
     spatial_logs.extend(apply_adlib_auto_pan_throw(work_stems, sr))
     if req.enable_z_depth:
         spatial_logs.extend(apply_z_axis_depth_staging(work_stems, sr))
@@ -1043,9 +1202,13 @@ def _run_automix(req: MixRequest) -> Dict[str, Any]:
     ref_logs: List[str] = [f"Dahili referans profili seçildi: {auto_ref['label']}"]
     if sess.get("reference_path"):
         ref_audio, _, _, _ = load_audio_64bit(str(sess["reference_path"]))
+        _ref_amt = float(np.clip(req.reference_match_amount, 0.0, 1.0))
         automated, ref_logs = match_reference_track(
-            automated, ref_audio, sr, approach_factor=float(np.clip(req.reference_match_amount, 0.0, 1.0))
+            automated, ref_audio, sr, approach_factor=_ref_amt
         )
+        automated, _ref_dyn_log = clone_reference_dynamics_and_width(automated, ref_audio, sr, amount=_ref_amt)
+        if _ref_dyn_log:
+            ref_logs.append(_ref_dyn_log)
 
     codec_info = {}
     if req.codec_aware:
@@ -1073,9 +1236,26 @@ def _run_automix(req: MixRequest) -> Dict[str, Any]:
             _a2 = 1.0 - _alpha / _A
             _sos_eq = _sp_sig.tf2sos([_b0/_a0, _b1/_a0, _b2/_a0], [1.0, _a1/_a0, _a2/_a0])
             automated = _sp_sig.sosfiltfilt(_sos_eq, automated, axis=1)
+    if req.soothe_amount > 0.02:
+        automated, _ = apply_dynamic_resonance_suppressor(automated, sr, amount=req.soothe_amount)
+    if req.tonal_balance_amount > 0.02:
+        automated, _ = apply_perceptual_tonal_balance(automated, sr, amount=req.tonal_balance_amount)
+    if req.console_profile and req.console_profile != "clean_digital":
+        automated, _ = apply_console_tape_character(automated, sr, profile_id=req.console_profile, amount=0.55)
     mastered, master_stats, master_logs = master_bus_process(
         automated, sr, genre=req.genre, output_mode=req.output_mode, macros=req.macros
     )
+    mastered, _lp8_stats, _lp8_log = apply_linear_phase_multiband_and_8x_limiter(
+        mastered, sr, ceiling_db=-1.0, amount=float(req.macros.get("loudness", 0.5))
+    )
+    if _lp8_log:
+        master_logs.append(_lp8_log)
+    if isinstance(master_stats, dict) and _lp8_stats:
+        master_stats["true_peak_db"] = _lp8_stats.get("true_peak_db", master_stats.get("true_peak_db", -1.0))
+    if req.vinyl_elliptical:
+        mastered, _vin_log = apply_vinyl_elliptical_protection(mastered, sr)
+        if _vin_log:
+            master_logs.append(_vin_log)
     if req.chain_order:
         master_logs.append("Modüler Mastering Zinciri Sırası: " + " → ".join(req.chain_order))
     _, punch_guard = multi_stage_loudness_and_punch_guard(
@@ -1120,6 +1300,38 @@ def _run_automix(req: MixRequest) -> Dict[str, Any]:
         save_wav(raw_preview_path, raw_matched, sr, bit_depth=16)
     except Exception:
         save_wav(raw_preview_path, raw_sum, sr, bit_depth=16)
+    label_delivery_files: List[Tuple[str, str]] = []
+    if req.label_delivery_pack and allow_wav_24bit:
+        try:
+            _vocal_roles = {"vocal_lead", "vocal_double", "vocal_harmony", "vocal_adlib", "vocal", "lead_vocal", "backing_vocal", "adlib"}
+            _inst_stems = [s for s in work_stems if not s.diagnostics.is_empty and str(s.role).lower() not in _vocal_roles]
+            _voc_stems = [s for s in work_stems if not s.diagnostics.is_empty and str(s.role).lower() in _vocal_roles]
+            _tv_stems = [s for s in work_stems if not s.diagnostics.is_empty and str(s.role).lower() not in {"vocal_lead", "vocal", "lead_vocal"}]
+            _n_ref = mastered.shape[1]
+            def _sum_group(grp):
+                acc = np.zeros((2, _n_ref), dtype=np.float64)
+                for gs in grp:
+                    _gl = min(_n_ref, gs.audio.shape[1])
+                    acc[:, :_gl] += gs.audio[:, :_gl]
+                _pk = float(np.max(np.abs(acc)))
+                if _pk > 0.89:
+                    acc *= (0.89 / _pk)
+                return acc
+            if _inst_stems:
+                _p_inst = os.path.join(out_dir, f"Instrumental_24bit_{req.genre}.wav")
+                save_wav(_p_inst, _sum_group(_inst_stems), sr, bit_depth=24)
+                label_delivery_files.append((_p_inst, f"Label_Delivery/Instrumental_24bit_{req.genre}.wav"))
+            if _voc_stems:
+                _p_aca = os.path.join(out_dir, f"Acapella_24bit_{req.genre}.wav")
+                save_wav(_p_aca, _sum_group(_voc_stems), sr, bit_depth=24)
+                label_delivery_files.append((_p_aca, f"Label_Delivery/Acapella_24bit_{req.genre}.wav"))
+            if _tv_stems and _voc_stems:
+                _p_tv = os.path.join(out_dir, f"TV_Track_Backing_Inst_24bit_{req.genre}.wav")
+                save_wav(_p_tv, _sum_group(_tv_stems), sr, bit_depth=24)
+                label_delivery_files.append((_p_tv, f"Label_Delivery/TV_Track_Backing_Inst_24bit_{req.genre}.wav"))
+            master_logs.append("Plak Şirketi Paketi (Instrumental / Acapella / TV Track 24-bit) ZIP içine eklendi.")
+        except Exception:
+            pass
     bundle_zip, has_mp3 = _build_export_bundle(
         out_dir=out_dir,
         genre=req.genre,
@@ -1130,6 +1342,7 @@ def _run_automix(req: MixRequest) -> Dict[str, Any]:
         hook_15s_path=hook_15s,
         report_txt=_format_mix_report_txt(req, analysis, hero_info, fatigue_before, fatigue_after, groove_info, codec_info, master_stats, qc, work_stems, {"demasking": demask_logs, "spatial": spatial_logs, "buses": bus_logs, "automation": auto_logs, "reference": ref_logs, "master": master_logs}),
         allow_wav_24bit=allow_wav_24bit,
+        label_delivery_files=label_delivery_files,
     )
     sess["last_export_path"] = master_24
     sess["last_hook_path"] = hook_15s
@@ -1183,6 +1396,7 @@ def _run_automix(req: MixRequest) -> Dict[str, Any]:
 
     return {
         "commercial_score": commercial_score,
+        "streaming_audit": audit_streaming_platforms(mastered, sr, float(master_stats.get("integrated_lufs", -14.0)), float(master_stats.get("true_peak_dbtp", -1.0))),
         "midi_url": f"/api/export/{req.session_id}?kind=midi",
         "pdf_url": f"/api/export/{req.session_id}?kind=pdf",
         "markers_url": f"/api/export/{req.session_id}?kind=markers",
@@ -1193,6 +1407,7 @@ def _run_automix(req: MixRequest) -> Dict[str, Any]:
         "raw_url": f"/api/export/{req.session_id}?kind=raw",
         "bundle_url": f"/api/export/{req.session_id}?kind=bundle",
         "vocal_info": vocal_info,
+        "vocal_telemetry": next((getattr(s, "vocal_telemetry", None) for s in work_stems if getattr(s, "vocal_telemetry", None)), {}),
         "sections": [
             {"label": s.label, "start_sec": round(float(s.start_sec), 2), "end_sec": round(float(s.end_sec), 2)}
             for s in (getattr(analysis, "sections", None) or [])
@@ -1309,14 +1524,90 @@ class AutoMixHandler(BaseHTTPRequestHandler):
                         break
                     self.wfile.write(chunk)
             return
+        if path == "/api/daw/plugin_status":
+            self._send_json({
+                "count": len(DAW_PLUGIN_BUFFER),
+                "live_instances": list(DAW_LIVE_INSTANCES.values()), "channels": [
+                    {
+                        "id": x["id"],
+                        "channel_name": x["channel_name"],
+                        "plugin_mode": x["plugin_mode"],
+                        "signal_mode": x["signal_mode"],
+                        "size_mb": x["size_mb"],
+                    }
+                    for x in DAW_PLUGIN_BUFFER
+                ],
+            })
+            return
+        if path == "/api/daw/scan":
+            res = detect_running_daws(APP_DATA_DIR)
+            res["plugin_channels"] = [
+                {
+                    "id": x["id"],
+                    "channel_name": x["channel_name"],
+                    "plugin_mode": x["plugin_mode"],
+                    "signal_mode": x["signal_mode"],
+                    "size_mb": x["size_mb"],
+                }
+                for x in DAW_PLUGIN_BUFFER
+            ]
+            self._send_json(res)
+            return
+        if path == "/api/neural/download_progress":
+            self._send_json(get_download_progress())
+            return
+
+        if path == "/api/vst/status":
+            self._send_json(load_vst_catalog())
+            return
+
+        if path == "/api/neural/status":
+            self._send_json(get_neural_status())
+            return
+        if path == "/api/audio/devices":
+            devices = []
+            backend = "webaudio"
+            try:
+                import sounddevice as _sd  # type: ignore
+                host_apis = _sd.query_hostapis()
+                for idx, d in enumerate(_sd.query_devices()):
+                    if int(d.get("max_input_channels", 0)) > 0 or int(d.get("max_output_channels", 0)) > 0:
+                        ha_name = host_apis[int(d.get("hostapi", 0))].get("name", "Native") if host_apis else "Native"
+                        devices.append({
+                            "id": idx,
+                            "name": str(d.get("name", f"Device {idx}")),
+                            "driver": str(ha_name),
+                            "in_ch": int(d.get("max_input_channels", 0)),
+                            "out_ch": int(d.get("max_output_channels", 0)),
+                            "default_sr": int(d.get("default_samplerate", 48000)),
+                        })
+                backend = "sounddevice_native"
+            except Exception:
+                backend = "webaudio_fallback"
+            self._send_json({"backend": backend, "devices": devices})
+            return
         if path == "/api/update_status":
             self._send_json(UPDATE_STATE)
+            return
+        if path == "/api/colab/take":
+            qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            code = str(qs.get("code", [""])[0]).strip().upper()
+            tid = str(qs.get("id", [""])[0]).strip()
+            room = COLAB_ROOMS.get(code, {})
+            takes = room.get("takes") or []
+            take = next((t for t in takes if t.get("id") == tid), None)
+            if not take:
+                self._send_json({"detail": "Take bulunamadı."}, status=404)
+                return
+            self._send_json(take)
             return
         if path == "/api/colab/room":
             qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
             code = str(qs.get("code", [""])[0]).strip().upper()
             room = COLAB_ROOMS.get(code, {"code": code, "events": [], "members": []})
-            self._send_json(room)
+            safe_room = {k: v for k, v in room.items() if k != "pin"}
+            safe_room["has_pin"] = bool(room.get("pin"))
+            self._send_json(safe_room)
             return
         if path.startswith(("/api/download/", "/api/export_daw/", "/api/preview/")):
             if not _get_auth_status(refresh=False).get("logged_in"):
@@ -1329,7 +1620,7 @@ class AutoMixHandler(BaseHTTPRequestHandler):
             return
         if path == "/" or path == "/index.html":
             html_path = os.path.join(BASE_DIR, "templates", "index.html")
-            if os.path.exists(CACHED_HTML) and _parse_ver(_get_active_ui_version()) > _parse_ver(str(_LOCAL_META.get("ui_version", APP_VERSION))):
+            if not os.path.exists(html_path) and os.path.exists(CACHED_HTML):
                 html_path = CACHED_HTML
             if os.path.exists(html_path):
                 with open(html_path, "r", encoding="utf-8") as f:
@@ -1478,13 +1769,305 @@ class AutoMixHandler(BaseHTTPRequestHandler):
                 threading.Timer(0.6, lambda: os._exit(0)).start()
                 return
 
+            if path == "/api/daw/plugin_telemetry":
+                payload = json.loads(self._read_body().decode("utf-8"))
+                inst_id = str(payload.get("instance_id") or "").strip()
+                if not inst_id:
+                    self._send_json({"detail": "instance_id gerekli"}, status=400)
+                    return
+                payload["last_seen"] = time.time()
+                DAW_LIVE_INSTANCES[inst_id] = payload
+                cmd = DAW_REMOTE_COMMANDS.get(inst_id, {"gain_db": payload.get("gain_db", 0.0), "pan": payload.get("pan", 0.0), "width": payload.get("width", 1.0), "hpf_hz": 20.0})
+                self._send_json({"status": "ok", "command": cmd})
+                return
+
+            if path == "/api/daw/plugin_command":
+                payload = json.loads(self._read_body().decode("utf-8"))
+                inst_id = str(payload.get("instance_id") or "").strip()
+                if not inst_id:
+                    self._send_json({"detail": "instance_id gerekli"}, status=400)
+                    return
+                DAW_REMOTE_COMMANDS[inst_id] = {
+                    "gain_db": float(payload.get("gain_db", 0.0)),
+                    "pan": float(payload.get("pan", 0.0)),
+                    "width": float(payload.get("width", 1.0)),
+                    "hpf_hz": float(payload.get("hpf_hz", 20.0)),
+                }
+                self._send_json({"status": "ok", "instance_id": inst_id, "command": DAW_REMOTE_COMMANDS[inst_id]})
+                return
+
+            if path == "/api/daw/plugin_ingest":
+                ct = self.headers.get("Content-Type", "")
+                parsed = _parse_multipart(ct, self._read_body())
+                if not parsed["files"]:
+                    self._send_json({"detail": "Ses dosyasi eksik."}, status=400)
+                    return
+                fitem = parsed["files"][0]
+                ch_name = str(parsed["fields"].get("channel_name") or os.path.splitext(fitem["filename"] or "Beat_Bus")[0]).strip()
+                p_mode = str(parsed["fields"].get("plugin_mode") or "bus_hub").strip()
+                sig_mode = str(parsed["fields"].get("signal_mode") or "wet").strip().lower()
+                safe_name = os.path.basename(fitem["filename"] or f"plugin_{uuid.uuid4().hex[:6]}.wav")
+                dest = os.path.join(DAW_PLUGIN_DIR, f"{uuid.uuid4().hex[:6]}_{safe_name}")
+                with open(dest, "wb") as out_f:
+                    out_f.write(fitem["data"])
+                DAW_PLUGIN_BUFFER.append({
+                    "id": uuid.uuid4().hex[:8],
+                    "channel_name": ch_name,
+                    "plugin_mode": p_mode,
+                    "signal_mode": sig_mode,
+                    "path": dest,
+                    "size_mb": round(len(fitem["data"]) / (1024 * 1024), 2),
+                })
+                self._send_json({"status": "ok", "buffered": len(DAW_PLUGIN_BUFFER), "channel_name": ch_name})
+                return
+
+            if path == "/api/daw/pull_plugin_streams":
+                raw_b = self._read_body()
+                payload = json.loads(raw_b.decode("utf-8")) if raw_b else {}
+                session_id = str(payload.get("session_id") or "") or uuid.uuid4().hex[:12]
+                channels_named = bool(payload.get("channels_named", True))
+                signal_mode = str(payload.get("signal_mode") or "wet").lower()
+                clear_after = bool(payload.get("clear_after", True))
+                if not DAW_PLUGIN_BUFFER:
+                    self._send_json({"detail": "VST3/AU eklentisinden henuz ses gelmedi. DAW icinde Distorted Bridge eklentisinden 'Studio\'ya Gonder' butonuna basin."}, status=400)
+                    return
+                sess = _get_session(session_id)
+                upload_dir = os.path.join(str(sess["dir"]), "raw_stems")
+                os.makedirs(upload_dir, exist_ok=True)
+                loaded_stems: List[AudioStem] = []
+                is_single_bus = (len(DAW_PLUGIN_BUFFER) == 1 and DAW_PLUGIN_BUFFER[0].get("plugin_mode") == "bus_hub")
+                for item in DAW_PLUGIN_BUFFER:
+                    src_p = item["path"]
+                    safe_name = os.path.basename(src_p)
+                    dest = os.path.join(upload_dir, safe_name)
+                    shutil.copy2(src_p, dest)
+                    audio, sr, orig_sr, orig_bd = load_audio_64bit(dest)
+                    if is_single_bus:
+                        split_dict, _ = separate_stereo_to_4stems(audio, sr, include_vocals=True)
+                        role_map = {"drums": "drum_loop", "bass": "808", "vocals": "vocal_lead", "melody": "melody"}
+                        name_map = {"drums": "Bus_Davul", "bass": "Bus_Bas_808", "vocals": "Bus_Vokal", "melody": "Bus_Melodi"}
+                        for sk in ("drums", "bass", "vocals", "melody"):
+                            arr = split_dict.get(sk)
+                            if arr is None:
+                                continue
+                            fname_s = f"{name_map[sk]}.wav"
+                            save_wav(os.path.join(upload_dir, fname_s), arr, sr)
+                            sp = AudioStem(name=name_map[sk], filename=fname_s, audio=arr, sr=sr, role=role_map[sk])
+                            sp.diagnostics.original_sr = orig_sr
+                            sp.diagnostics.original_bit_depth = orig_bd
+                            loaded_stems.append(sp)
+                    else:
+                        st = AudioStem(name=item["channel_name"], filename=safe_name, audio=audio, sr=sr)
+                        st.diagnostics.original_sr = orig_sr
+                        st.diagnostics.original_bit_depth = orig_bd
+                        loaded_stems.append(st)
+
+                prepared = prepare_stems(loaded_stems)
+                stem_logs: Dict[str, str] = {}
+                stem_conf: Dict[str, float] = {}
+                if is_single_bus:
+                    for st in prepared:
+                        stem_logs[st.name] = f"Beat Bus VST3/AU akışından otomatik 4-stem ayrıştırıldı ('{st.role}')."
+                        stem_conf[st.name] = 0.88
+                elif not channels_named:
+                    for st in prepared:
+                        dsp_role, dsp_conf, dsp_reason = classify_stem_by_dsp(st.audio, st.sr)
+                        st.role = dsp_role
+                        stem_logs[st.name] = f"Eklenti kanalı DSP analizi: {dsp_reason}"
+                        stem_conf[st.name] = dsp_conf
+                else:
+                    for st in prepared:
+                        stem_logs[st.name] = f"VST3/AU kanal adına göre '{st.role}' sınıfına atandı."
+                        stem_conf[st.name] = 0.94
+
+                analysis = analyze_musical_features(prepared)
+                vocal_info = analyze_vocal_presence(prepared)
+                sess["stems"] = prepared
+                sess["analysis"] = analysis
+                sess["daw_signal_mode"] = signal_mode
+                if clear_after:
+                    DAW_PLUGIN_BUFFER.clear()
+                self._send_json({
+                    "session_id": session_id,
+                    "daw_name": "VST3/AU Bridge",
+                    "channels_named": channels_named,
+                    "signal_mode": signal_mode,
+                    "stem_count": len(prepared),
+                    "stems": [
+                        {
+                            "name": s.name,
+                            "role": s.role,
+                            "confidence": stem_conf.get(s.name, 0.9),
+                            "log": stem_logs.get(s.name, ""),
+                            "daw_signal_mode": signal_mode,
+                        }
+                        for s in prepared
+                    ],
+                    "bpm": analysis.bpm,
+                    "key": analysis.key,
+                    "detected_genre": auto_detect_genre(prepared, analysis),
+                    "vocal_info": vocal_info,
+                    "sections": [
+                        {"label": s.label, "start_sec": round(float(s.start_sec), 2), "end_sec": round(float(s.end_sec), 2)}
+                        for s in (getattr(analysis, "sections", None) or [])
+                    ],
+                })
+                return
+
+            if path == "/api/save_story_video":
+                raw_vid = self._read_body()
+                if not raw_vid:
+                    self._send_json({"detail": "Video verisi bos."}, status=400)
+                    return
+                dl_dir = os.path.join(os.path.expanduser("~"), "Downloads")
+                if not os.path.isdir(dl_dir):
+                    dl_dir = os.path.join(APP_DATA_DIR, "exports")
+                os.makedirs(dl_dir, exist_ok=True)
+                ts = time.strftime("%Y%m%d_%H%M%S")
+                fname = f"distorted_studio_before_after_9x16_{ts}.webm"
+                dest = os.path.join(dl_dir, fname)
+                with open(dest, "wb") as vf:
+                    vf.write(raw_vid)
+                open_folder_in_os(dl_dir)
+                self._send_json({"status": "ok", "saved_path": dest, "filename": fname})
+                return
+
+            if path == "/api/daw/open_bridge_folder":
+                raw_b = self._read_body()
+                payload = json.loads(raw_b.decode("utf-8")) if raw_b else {}
+                target_dir = str(payload.get("folder_path") or "").strip() or get_default_bridge_dir(APP_DATA_DIR)
+                os.makedirs(target_dir, exist_ok=True)
+                opened = open_folder_in_os(target_dir)
+                self._send_json({"status": "ok", "bridge_dir": target_dir, "opened": opened})
+                return
+
+            if path == "/api/daw/pull_channels":
+                ct = self.headers.get("Content-Type", "")
+                loaded_stems: List[AudioStem] = []
+                channels_named = True
+                signal_mode = "dry"
+                daw_name = "DAW"
+                session_id = ""
+                if "multipart/form-data" in ct:
+                    parsed = _parse_multipart(ct, self._read_body())
+                    session_id = str(parsed["fields"].get("session_id") or "")
+                    channels_named = str(parsed["fields"].get("channels_named", "1")).lower() in ("1", "true", "yes")
+                    signal_mode = str(parsed["fields"].get("signal_mode", "dry")).lower()
+                    daw_name = str(parsed["fields"].get("daw_name", "DAW"))
+                    if not session_id:
+                        session_id = uuid.uuid4().hex[:12]
+                    sess = _get_session(session_id)
+                    upload_dir = os.path.join(str(sess["dir"]), "raw_stems")
+                    os.makedirs(upload_dir, exist_ok=True)
+                    for fitem in parsed["files"]:
+                        safe_name = os.path.basename(fitem["filename"] or f"track_{uuid.uuid4().hex[:5]}.wav")
+                        dest = os.path.join(upload_dir, safe_name)
+                        with open(dest, "wb") as out_f:
+                            out_f.write(fitem["data"])
+                        audio, sr, orig_sr, orig_bd = load_audio_64bit(dest)
+                        st = AudioStem(name=os.path.splitext(safe_name)[0], filename=safe_name, audio=audio, sr=sr)
+                        st.diagnostics.original_sr = orig_sr
+                        st.diagnostics.original_bit_depth = orig_bd
+                        loaded_stems.append(st)
+                else:
+                    raw_b = self._read_body()
+                    payload = json.loads(raw_b.decode("utf-8")) if raw_b else {}
+                    session_id = str(payload.get("session_id") or "") or uuid.uuid4().hex[:12]
+                    channels_named = bool(payload.get("channels_named", True))
+                    signal_mode = str(payload.get("signal_mode", "dry")).lower()
+                    daw_name = str(payload.get("daw_name", "DAW"))
+                    folder_path = str(payload.get("folder_path") or "").strip() or get_default_bridge_dir(APP_DATA_DIR)
+                    rpp_path = str(payload.get("rpp_path") or "").strip()
+                    sess = _get_session(session_id)
+                    upload_dir = os.path.join(str(sess["dir"]), "raw_stems")
+                    os.makedirs(upload_dir, exist_ok=True)
+
+                    source_items: List[Dict[str, Any]] = []
+                    if rpp_path and os.path.isfile(rpp_path):
+                        source_items = parse_reaper_rpp(rpp_path)
+                    else:
+                        for it in scan_bridge_folder(folder_path):
+                            if it["ext"] == ".rpp":
+                                source_items.extend(parse_reaper_rpp(it["path"]))
+                            elif it["ext"] == ".als":
+                                als_info = parse_ableton_als(it["path"])
+                                source_items.extend(als_info.get("audio_files") or [])
+                            elif it["ext"] == ".flp":
+                                flp_info = parse_fl_studio_flp(it["path"])
+                                # .flp stores channel/mixer metadata; audio stems in folder are matched below
+                                continue
+                            else:
+                                source_items.append({"name": os.path.splitext(it["name"])[0], "path": it["path"]})
+
+                    for it in source_items:
+                        src_p = str(it["path"])
+                        safe_name = os.path.basename(src_p)
+                        dest = os.path.join(upload_dir, safe_name)
+                        if os.path.abspath(src_p) != os.path.abspath(dest):
+                            shutil.copy2(src_p, dest)
+                        audio, sr, orig_sr, orig_bd = load_audio_64bit(dest)
+                        st = AudioStem(name=str(it.get("name") or os.path.splitext(safe_name)[0]), filename=safe_name, audio=audio, sr=sr)
+                        st.diagnostics.original_sr = orig_sr
+                        st.diagnostics.original_bit_depth = orig_bd
+                        loaded_stems.append(st)
+
+                if not loaded_stems:
+                    self._send_json({"detail": "DAW Köprü klasöründe ses kanalı bulunamadı. DAW içinden stemleri Köprü Klasörüne dışa aktarın veya klasör seçin."}, status=400)
+                    return
+
+                prepared = prepare_stems(loaded_stems)
+                stem_logs: Dict[str, str] = {}
+                stem_conf: Dict[str, float] = {}
+                if not channels_named:
+                    for st in prepared:
+                        dsp_role, dsp_conf, dsp_reason = classify_stem_by_dsp(st.audio, st.sr)
+                        st.role = dsp_role
+                        stem_logs[st.name] = f"İsimsiz kanal DSP analizi: {dsp_reason}"
+                        stem_conf[st.name] = dsp_conf
+                else:
+                    for st in prepared:
+                        stem_logs[st.name] = f"{daw_name} kanal adına göre '{st.role}' sınıfına atandı."
+                        stem_conf[st.name] = 0.93
+
+                analysis = analyze_musical_features(prepared)
+                vocal_info = analyze_vocal_presence(prepared)
+                sess["stems"] = prepared
+                sess["analysis"] = analysis
+                sess["daw_signal_mode"] = signal_mode
+                self._send_json({
+                    "session_id": session_id,
+                    "daw_name": daw_name,
+                    "channels_named": channels_named,
+                    "signal_mode": signal_mode,
+                    "stem_count": len(prepared),
+                    "stems": [
+                        {
+                            "name": s.name,
+                            "role": s.role,
+                            "confidence": stem_conf.get(s.name, 0.9),
+                            "log": stem_logs.get(s.name, ""),
+                            "daw_signal_mode": signal_mode,
+                        }
+                        for s in prepared
+                    ],
+                    "bpm": analysis.bpm,
+                    "key": analysis.key,
+                    "detected_genre": auto_detect_genre(prepared, analysis),
+                    "vocal_info": vocal_info,
+                    "sections": [
+                        {"label": s.label, "start_sec": round(float(s.start_sec), 2), "end_sec": round(float(s.end_sec), 2)}
+                        for s in (getattr(analysis, "sections", None) or [])
+                    ],
+                })
+                return
+
             if path == "/api/session/new":
                 sid = uuid.uuid4().hex[:12]
                 _get_session(sid)
                 self._send_json({"session_id": sid, "genres": GENRE_PROFILES, "producer_dna": DNA.profile})
                 return
 
-            if path in ("/api/upload_stems", "/api/append_stem", "/api/batch_master", "/api/upload_reference", "/api/split_stems", "/api/vocal/analyze_notes", "/api/vocal/analyze_arrangement", "/api/mix", "/api/override_analysis", "/api/ai_revise", "/api/dna/choose", "/api/dna/reject"):
+            if path in ("/api/upload_stems", "/api/append_stem", "/api/batch_master", "/api/upload_reference", "/api/split_stems", "/api/vocal/analyze_notes", "/api/vocal/analyze_arrangement", "/api/vocal/preview_chain", "/api/vocal/note_audio", "/api/vocal/analyze_repairs", "/api/vocal/generate_harmonies", "/api/vocal/comp_takes", "/api/atmos/binaural_preview", "/api/neural/upload_model", "/api/neural/download_model", "/api/vst/scan", "/api/sequencer/render", "/api/sampler/upload_oneshot", "/api/pianoroll/render", "/api/sampler/slice_oneshot", "/api/project/preview_mix", "/api/project/stems_audio", "/api/playlist/render", "/api/playlist/stem_clip", "/api/audio/native_play", "/api/audio/native_stop", "/api/audio/native_mixer_update", "/api/audio/native_note", "/api/pianoroll/export_midi", "/api/project/export_split_mix", "/api/vocal/analyze_polyphonic", "/api/vocal/split_breath", "/api/vocal/align_lyrics", "/api/colab/take", "/api/audio/native_record", "/api/project/export_dsproj", "/api/project/import_dsproj", "/api/mix", "/api/override_analysis", "/api/ai_revise", "/api/dna/choose", "/api/dna/reject"):
                 if not _get_auth_status(refresh=False).get("logged_in"):
                     self._send_json({"detail": "Yazılımı kullanmak için lütfen giriş yapın veya ücretsiz üye olun.", "auth_required": True}, status=401)
                     return
@@ -1518,6 +2101,8 @@ class AutoMixHandler(BaseHTTPRequestHandler):
                     loaded.append(stem)
                 prepared = prepare_stems(loaded)
                 analysis = analyze_musical_features(prepared)
+                refine_vocal_subroles(prepared)
+                promote_single_beat_stem(prepared)
                 vocal_info = analyze_vocal_presence(prepared)
                 sess["stems"] = prepared
                 sess["analysis"] = analysis
@@ -1607,6 +2192,11 @@ class AutoMixHandler(BaseHTTPRequestHandler):
                 session_id = str(payload.get("session_id") or "")
                 sess = _get_session(session_id)
                 stems_list = sess.get("stems") or []
+                req_roles = payload.get("stem_roles") or {}
+                if isinstance(req_roles, dict) and req_roles:
+                    for _sr_st in stems_list:
+                        if _sr_st.name in req_roles and str(req_roles[_sr_st.name]).strip():
+                            _sr_st.role = str(req_roles[_sr_st.name]).strip()
                 analysis = sess.get("analysis")
                 key_str = str(payload.get("key") or (getattr(analysis, "key", None) if analysis else None) or "C minor")
                 v_info = analyze_vocal_presence(stems_list)
@@ -1629,18 +2219,1287 @@ class AutoMixHandler(BaseHTTPRequestHandler):
                 session_id = str(payload.get("session_id") or "")
                 sess = _get_session(session_id)
                 stems_list = sess.get("stems") or []
+                req_roles = payload.get("stem_roles") or {}
+                if isinstance(req_roles, dict) and req_roles:
+                    for _sr_st in stems_list:
+                        if _sr_st.name in req_roles and str(req_roles[_sr_st.name]).strip():
+                            _sr_st.role = str(req_roles[_sr_st.name]).strip()
                 analysis = sess.get("analysis")
                 v_info = analyze_vocal_presence(stems_list)
                 v_names = v_info.get("vocal_stems") or []
                 if not v_names:
                     self._send_json({"detail": "Analiz edilecek gerçek vokal kaydı bulunamadı."}, status=400)
                     return
-                target_stem = next((s for s in stems_list if s.name == v_names[0]), None)
+                target_name = str(payload.get("stem_name") or v_names[0])
+                target_stem = next((s for s in stems_list if s.name == target_name), None) or next((s for s in stems_list if s.name == v_names[0]), None)
                 if target_stem is None:
                     self._send_json({"detail": "Vokal kanalı bulunamadı."}, status=404)
                     return
                 arr_data = analyze_vocal_arrangement_suggestions(target_stem, analysis)
                 self._send_json(arr_data)
+                return
+
+            if path == "/api/audio/native_record":
+                import base64, io, wave, threading
+                payload = json.loads(self._read_body().decode("utf-8"))
+                action = str(payload.get("action") or "start")
+                _sd = None
+                try:
+                    import sounddevice as _sd  # type: ignore
+                except Exception:
+                    _sd = None
+
+                if action == "start":
+                    if _NATIVE_REC_STATE["recording"]:
+                        self._send_json({"status": "already_recording"})
+                        return
+                    dev_id = payload.get("device_id")
+                    sr_n = int(payload.get("sr") or 48000)
+                    _NATIVE_REC_STATE["frames"] = []
+                    _NATIVE_REC_STATE["sr"] = sr_n
+                    _NATIVE_REC_STATE["backend"] = None
+
+                    if _sd is not None:
+                        def _cb(indata, frames, time_info, status):
+                            _NATIVE_REC_STATE["frames"].append(indata.copy())
+                        st = _sd.InputStream(device=int(dev_id) if dev_id not in (None, "") else None, channels=1, samplerate=sr_n, callback=_cb)
+                        st.start()
+                        _NATIVE_REC_STATE["stream"] = st
+                        _NATIVE_REC_STATE["backend"] = "sounddevice"
+                        _NATIVE_REC_STATE["recording"] = True
+                        self._send_json({"status": "recording", "sr": sr_n, "backend": "sounddevice"})
+                        return
+
+                    # Android Pydroid 3 fallback via pyjnius AudioRecord
+                    try:
+                        from jnius import autoclass  # type: ignore
+                        AudioRecord = autoclass("android.media.AudioRecord")
+                        AudioFormat = autoclass("android.media.AudioFormat")
+                        MediaRecorderAudioSource = autoclass("android.media.MediaRecorder$AudioSource")
+                        sr_n = int(payload.get("sr") or 44100)
+                        _NATIVE_REC_STATE["sr"] = sr_n
+                        min_buf = AudioRecord.getMinBufferSize(sr_n, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+                        buf_sz = max(4096, int(min_buf) * 2)
+                        rec_obj = AudioRecord(MediaRecorderAudioSource.MIC, sr_n, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, buf_sz)
+                        rec_obj.startRecording()
+                        _NATIVE_REC_STATE["stream"] = rec_obj
+                        _NATIVE_REC_STATE["backend"] = "android_audiorecord"
+                        _NATIVE_REC_STATE["recording"] = True
+                        def _android_loop():
+                            chunk = bytearray(buf_sz)
+                            while _NATIVE_REC_STATE.get("recording"):
+                                n = rec_obj.read(chunk, 0, len(chunk))
+                                if n > 0:
+                                    pcm_arr = np.frombuffer(bytes(chunk[:n]), dtype=np.int16).astype(np.float32) / 32768.0
+                                    _NATIVE_REC_STATE["frames"].append(pcm_arr)
+                        threading.Thread(target=_android_loop, daemon=True).start()
+                        self._send_json({"status": "recording", "sr": sr_n, "backend": "android_audiorecord"})
+                        return
+                    except Exception:
+                        pass
+
+                    self._send_json({"detail": "Mikrofon için Chrome tarayıcısında http://localhost:8000 adresini açın veya `sounddevice` kurun."}, status=400)
+                    return
+                else:
+                    _NATIVE_REC_STATE["recording"] = False
+                    st = _NATIVE_REC_STATE.get("stream")
+                    if st is not None:
+                        try:
+                            st.stop()
+                            if hasattr(st, "close"):
+                                st.close()
+                            elif hasattr(st, "release"):
+                                st.release()
+                        except Exception:
+                            pass
+                    _NATIVE_REC_STATE["stream"] = None
+                    frames = _NATIVE_REC_STATE.get("frames") or []
+                    if not frames:
+                        self._send_json({"detail": "Kayıt verisi yakalanamadı."}, status=400)
+                        return
+                    rec = np.concatenate(frames, axis=0).reshape(-1)
+                    sr_n = int(_NATIVE_REC_STATE.get("sr") or 48000)
+                    pcm = (np.clip(rec, -1.0, 1.0) * 32767.0).astype(np.int16)
+                    buf = io.BytesIO()
+                    with wave.open(buf, "wb") as wf:
+                        wf.setnchannels(1); wf.setsampwidth(2); wf.setframerate(sr_n); wf.writeframes(pcm.tobytes())
+                    self._send_json({
+                        "status": "stopped",
+                        "audio_b64": base64.b64encode(buf.getvalue()).decode("ascii"),
+                        "duration_sec": float(round(len(rec) / float(sr_n), 2)),
+                    })
+                    return
+
+            if path == "/api/vst/scan":
+                payload = json.loads(self._read_body().decode("utf-8"))
+                custom_dir = str(payload.get("custom_dir") or "").strip()
+                cat = scan_vst_directory(custom_dir if custom_dir else None)
+                self._send_json({"count": cat.get("count", 0), "scanned_dirs": cat.get("scanned_dirs", []), "ok": True})
+                return
+
+            if path == "/api/sampler/upload_oneshot":
+                import base64
+                ct = self.headers.get("Content-Type", "")
+                lane = "melody"
+                session_id = ""
+                safe_name = "oneshot.wav"
+                raw_bytes = b""
+                if "multipart/form-data" in ct:
+                    parsed = _parse_multipart(ct, self._read_body())
+                    session_id = str(parsed["fields"].get("session_id") or "")
+                    lane = str(parsed["fields"].get("lane") or "melody").strip().lower()
+                    if parsed["files"]:
+                        fitem = parsed["files"][0]
+                        safe_name = os.path.basename(fitem["filename"] or "oneshot.wav")
+                        raw_bytes = fitem["data"]
+                else:
+                    payload = json.loads(self._read_body().decode("utf-8"))
+                    session_id = str(payload.get("session_id") or "")
+                    lane = str(payload.get("lane") or "melody").strip().lower()
+                    safe_name = os.path.basename(str(payload.get("filename") or "oneshot.wav"))
+                    b64 = str(payload.get("audio_b64") or "")
+                    if "," in b64:
+                        b64 = b64.split(",", 1)[1]
+                    raw_bytes = base64.b64decode(b64) if b64 else b""
+                if lane not in ("kick", "snare", "clap", "hat", "bass808", "melody"):
+                    lane = "melody"
+                if not session_id:
+                    session_id = uuid.uuid4().hex[:12]
+                sess = _get_session(session_id)
+                if not raw_bytes:
+                    self._send_json({"detail": "Ses verisi boş."}, status=400)
+                    return
+                os_dir = os.path.join(str(sess["dir"]), "oneshots")
+                os.makedirs(os_dir, exist_ok=True)
+                dest = os.path.join(os_dir, f"{lane}_{safe_name}")
+                with open(dest, "wb") as out_f:
+                    out_f.write(raw_bytes)
+                audio, sr_os, _, _ = load_audio_64bit(dest)
+                default_m = 36.0 if lane == "bass808" else 60.0
+                root_m = detect_oneshot_root_midi(audio, sr_os, default_midi=default_m)
+                root_name = midi_to_note_name(root_m)
+                sess.setdefault("oneshots", {})[lane] = {
+                    "audio": audio, "sr": sr_os, "filename": safe_name,
+                    "root_midi": root_m, "root_note": root_name,
+                }
+                mono_os = 0.5 * (audio[0] + audio[1]) if audio.ndim == 2 else audio
+                bins = np.array_split(np.abs(mono_os), min(64, max(8, len(mono_os))))
+                wf_peaks = [round(float(np.max(b)) if len(b) else 0.0, 3) for b in bins]
+                mx_p = max(wf_peaks) if wf_peaks else 1.0
+                if mx_p > 1e-6:
+                    wf_peaks = [round(p / mx_p, 3) for p in wf_peaks]
+                slices = detect_transient_slices(audio, sr_os, max_slices=16)
+                self._send_json({
+                    "ok": True,
+                    "session_id": session_id,
+                    "lane": lane,
+                    "filename": safe_name,
+                    "root_midi": root_m,
+                    "root_note": root_name,
+                    "duration_sec": round(float(audio.shape[1]) / float(sr_os), 3),
+                    "waveform_peaks": wf_peaks,
+                    "slices": slices,
+                })
+                return
+
+            if path == "/api/project/stems_audio":
+                import base64, io, wave
+                payload = json.loads(self._read_body().decode("utf-8"))
+                session_id = str(payload.get("session_id") or "")
+                sess = _get_session(session_id)
+                stems_list = sess.get("stems") or []
+                out_stems = []
+                for s in stems_list:
+                    arr = s.audio
+                    if arr is None or arr.shape[1] < 8:
+                        continue
+                    if arr.ndim == 1:
+                        arr = np.vstack([arr, arr])
+                    sr_q = int(getattr(s, "sr", 48000) or 48000)
+                    pcm = (np.clip(arr.T, -1.0, 1.0) * 32767.0).astype(np.int16)
+                    buf = io.BytesIO()
+                    with wave.open(buf, "wb") as wf:
+                        wf.setnchannels(2)
+                        wf.setsampwidth(2)
+                        wf.setframerate(sr_q)
+                        wf.writeframes(pcm.tobytes())
+                    out_stems.append({
+                        "name": s.name,
+                        "role": getattr(s, "role", "other"),
+                        "offset_sec": float(getattr(s, "timeline_offset_sec", 0.0)),
+                        "duration_sec": round(float(arr.shape[1]) / float(sr_q), 3),
+                        "audio_b64": base64.b64encode(buf.getvalue()).decode("ascii"),
+                    })
+                self._send_json({"ok": True, "stems": out_stems})
+                return
+
+            if path == "/api/audio/native_stop":
+                _stop_native_asio_stream()
+                self._send_json({"ok": True, "playing": False})
+                return
+
+            if path == "/api/audio/native_mixer_update":
+                payload = json.loads(self._read_body().decode("utf-8"))
+                ui_states = {str(x.get("name")): x for x in (payload.get("stems_state") or []) if isinstance(x, dict)}
+                with _NATIVE_PLAYER_LOCK:
+                    for item in _NATIVE_PLAYER.get("stems", []):
+                        st_ui = ui_states.get(item["name"])
+                        if st_ui is not None:
+                            item["mute"] = bool(st_ui.get("mute", item["mute"]))
+                            item["solo"] = bool(st_ui.get("solo", item["solo"]))
+                            item["gain"] = float(10.0 ** (np.clip(float(st_ui.get("gainDb", 0.0)), -36.0, 12.0) / 20.0))
+                self._send_json({"ok": True})
+                return
+
+            if path == "/api/audio/native_play":
+                payload = json.loads(self._read_body().decode("utf-8"))
+                session_id = str(payload.get("session_id") or "")
+                sess = _get_session(session_id)
+                stems_list = sess.get("stems") or []
+                if not stems_list:
+                    self._send_json({"detail": "Projede henüz ses kanalı yok."}, status=400)
+                    return
+                try:
+                    import sounddevice as _sd  # type: ignore
+                except Exception:
+                    self._send_json({"ok": False, "available": False, "fallback": "webaudio"})
+                    return
+                _stop_native_asio_stream()
+                ui_states = {str(x.get("name")): x for x in (payload.get("stems_state") or []) if isinstance(x, dict)}
+                sr_q = int(getattr(stems_list[0], "sr", 48000) or 48000)
+                loop_flag = bool(payload.get("loop", True))
+                out_dev = payload.get("device_index")
+                prepared = []
+                max_n = 0
+                for s in stems_list:
+                    arr = s.audio
+                    if arr is None or arr.shape[1] < 8:
+                        continue
+                    if arr.ndim == 1:
+                        arr = np.vstack([arr, arr])
+                    st_ui = ui_states.get(s.name, {})
+                    off_n = max(0, int(round(float(getattr(s, "timeline_offset_sec", 0.0)) * sr_q)))
+                    max_n = max(max_n, off_n + arr.shape[1])
+                    prepared.append({
+                        "name": s.name,
+                        "audio": arr.astype(np.float32, copy=False),
+                        "offset_n": off_n,
+                        "mute": bool(st_ui.get("mute", s.mute)),
+                        "solo": bool(st_ui.get("solo", s.solo)),
+                        "gain": float(10.0 ** (np.clip(float(st_ui.get("gainDb", getattr(s, "gain_db", 0.0))), -36.0, 12.0) / 20.0)),
+                    })
+                if not prepared or max_n < 16:
+                    self._send_json({"detail": "Çalınacak ses kanalı bulunamadı."}, status=400)
+                    return
+
+                def _asio_cb(outdata, frames, time_info, status):
+                    with _NATIVE_PLAYER_LOCK:
+                        if not _NATIVE_PLAYER["playing"] or _NATIVE_PLAYER["max_n"] <= 0:
+                            outdata.fill(0)
+                            return
+                        pos = _NATIVE_PLAYER["pos"]
+                        mx = _NATIVE_PLAYER["max_n"]
+                        items = _NATIVE_PLAYER["stems"]
+                        any_solo = any(it["solo"] for it in items)
+                        buf = np.zeros((frames, 2), dtype=np.float32)
+                        rem = frames
+                        write_off = 0
+                        while rem > 0:
+                            cur_end = min(mx, pos + rem)
+                            chunk = cur_end - pos
+                            if chunk > 0:
+                                for it in items:
+                                    if any_solo and not it["solo"]:
+                                        continue
+                                    if not any_solo and it["mute"]:
+                                        continue
+                                    a_s = pos - it["offset_n"]
+                                    a_e = a_s + chunk
+                                    a_len = it["audio"].shape[1]
+                                    if a_e > 0 and a_s < a_len:
+                                        s0 = max(0, a_s)
+                                        s1 = min(a_len, a_e)
+                                        d0 = write_off + (s0 - a_s)
+                                        d1 = d0 + (s1 - s0)
+                                        buf[d0:d1, 0] += it["audio"][0, s0:s1] * it["gain"]
+                                        buf[d0:d1, 1] += it["audio"][1, s0:s1] * it["gain"]
+                            pos += chunk
+                            write_off += chunk
+                            rem -= chunk
+                            if pos >= mx:
+                                if _NATIVE_PLAYER["loop"]:
+                                    pos = 0
+                                else:
+                                    _NATIVE_PLAYER["playing"] = False
+                                    break
+                        _NATIVE_PLAYER["pos"] = pos
+                        outdata[:] = np.tanh(buf * 0.92) / np.float32(np.tanh(0.92))
+
+                try:
+                    stream = _sd.OutputStream(
+                        samplerate=sr_q, channels=2, dtype="float32",
+                        device=int(out_dev) if out_dev is not None else None,
+                        callback=_asio_cb, blocksize=512, latency="low",
+                    )
+                    with _NATIVE_PLAYER_LOCK:
+                        _NATIVE_PLAYER["stems"] = prepared
+                        _NATIVE_PLAYER["pos"] = 0
+                        _NATIVE_PLAYER["max_n"] = max_n
+                        _NATIVE_PLAYER["loop"] = loop_flag
+                        _NATIVE_PLAYER["sr"] = sr_q
+                        _NATIVE_PLAYER["playing"] = True
+                        _NATIVE_PLAYER["stream"] = stream
+                    stream.start()
+                    dev_info = _sd.query_devices(stream.device)
+                    self._send_json({
+                        "ok": True, "available": True, "backend": "asio_native",
+                        "device": dev_info.get("name", "ASIO/CoreAudio"),
+                        "active_count": len(prepared),
+                        "duration_sec": round(float(max_n) / float(sr_q), 2),
+                    })
+                except Exception as exc:
+                    self._send_json({"ok": False, "available": False, "fallback": "webaudio", "detail": str(exc)})
+                return
+
+            if path == "/api/audio/native_note":
+                payload = json.loads(self._read_body().decode("utf-8"))
+                try:
+                    import sounddevice as _sd  # type: ignore
+                except Exception:
+                    self._send_json({"ok": False, "available": False})
+                    return
+                session_id = str(payload.get("session_id") or "")
+                midi = float(payload.get("midi") or 60.0)
+                role = str(payload.get("role") or "melody")
+                os_key = "bass808" if role == "808" else "melody"
+                sess = _get_session(session_id) if session_id else {}
+                os_entry = (sess.get("oneshots") or {}).get(os_key)
+                sr_q = 48000
+                if isinstance(os_entry, dict) and os_entry.get("audio") is not None:
+                    shifted = _resample_oneshot(os_entry["audio"], midi - float(os_entry.get("root_midi", 60.0)))
+                    sig = shifted[:, : min(shifted.shape[1], int(1.5 * sr_q))].T.astype(np.float32)
+                    sr_q = int(os_entry.get("sr", 48000))
+                else:
+                    tt = np.arange(int(0.4 * sr_q), dtype=np.float64) / sr_q
+                    f0 = 440.0 * (2.0 ** ((midi - 69.0) / 12.0))
+                    m = (0.5 * np.sin(2 * np.pi * f0 * tt) * np.exp(-tt * 6.0)).astype(np.float32)
+                    sig = np.column_stack([m, m])
+                _sd.play(sig, sr_q, blocking=False)
+                self._send_json({"ok": True, "backend": "asio_native"})
+                return
+
+            if path == "/api/pianoroll/export_midi":
+                import base64
+                payload = json.loads(self._read_body().decode("utf-8"))
+                notes = payload.get("notes") or []
+                bpm = float(payload.get("bpm") or 130.0)
+                mid_bytes = export_notes_to_midi_bytes(notes, bpm)
+                self._send_json({
+                    "ok": True,
+                    "filename": f"DistortedStudio_PianoRoll_{int(bpm)}BPM.mid",
+                    "midi_b64": base64.b64encode(mid_bytes).decode("ascii"),
+                })
+                return
+
+            if path == "/api/playlist/stem_clip":
+                payload = json.loads(self._read_body().decode("utf-8"))
+                session_id = str(payload.get("session_id") or "")
+                stem_name = str(payload.get("stem_name") or "")
+                action = str(payload.get("action") or "nudge")
+                bpm = float(payload.get("bpm") or 130.0)
+                bar_sec = 4.0 * 60.0 / max(55.0, bpm)
+                sess = _get_session(session_id)
+                stems_list = sess.get("stems") or []
+                st = next((s for s in stems_list if s.name == stem_name), None)
+                if st is None:
+                    self._send_json({"detail": "Stem bulunamadı."}, status=404)
+                    return
+                sr_q = int(getattr(st, "sr", 48000) or 48000)
+                if action == "nudge":
+                    delta_bars = float(payload.get("delta_bars") or 0.0)
+                    cur_off = float(getattr(st, "timeline_offset_sec", 0.0))
+                    st.timeline_offset_sec = max(0.0, cur_off + delta_bars * bar_sec)
+                    self._send_json({"ok": True, "action": "nudge", "offset_sec": round(st.timeline_offset_sec, 3)})
+                    return
+                if action == "split":
+                    split_bar = float(payload.get("split_bar") or 2.0)
+                    cur_off = float(getattr(st, "timeline_offset_sec", 0.0))
+                    rel_sec = split_bar * bar_sec - cur_off
+                    split_idx = int(round(rel_sec * sr_q))
+                    arr = st.audio
+                    if arr is None or split_idx <= 64 or split_idx >= arr.shape[1] - 64:
+                        self._send_json({"detail": "Bu noktada ses klibi bölünemez."}, status=400)
+                        return
+                    left_arr = arr[:, :split_idx].copy()
+                    right_arr = arr[:, split_idx:].copy()
+                    st.audio = left_arr
+                    part_name = f"{st.name}_B{int(split_bar)+1}"
+                    idx_u = 2
+                    while any(x.name == part_name for x in stems_list):
+                        part_name = f"{st.name}_P{idx_u}"
+                        idx_u += 1
+                    new_st = AudioStem(name=part_name, filename=f"{part_name}.wav", sr=sr_q, audio=right_arr, role=getattr(st, "role", "other"))
+                    new_st.timeline_offset_sec = split_bar * bar_sec
+                    stems_list.append(new_st)
+                    sess["stems"] = stems_list
+                    self._send_json({
+                        "ok": True, "action": "split",
+                        "left_duration_sec": round(float(left_arr.shape[1]) / float(sr_q), 4),
+                        "new_stem": {
+                            "name": part_name, "role": new_st.role,
+                            "offset_sec": round(new_st.timeline_offset_sec, 4),
+                            "duration_sec": round(float(right_arr.shape[1]) / float(sr_q), 4),
+                        },
+                    })
+                    return
+                if action == "trim":
+                    arr = st.audio
+                    if arr is None or arr.shape[1] < 64:
+                        self._send_json({"detail": "Kırpılacak ses verisi yok."}, status=400)
+                        return
+                    side = str(payload.get("side") or "right")
+                    delta_sec = float(payload.get("delta_sec") or 0.0)
+                    fade_n = min(96, int(0.002 * sr_q))
+                    if side == "left":
+                        cut_n = int(round(delta_sec * sr_q))
+                        if cut_n <= 0 or cut_n >= arr.shape[1] - 64:
+                            self._send_json({"detail": "Geçersiz sol kırpma noktası."}, status=400)
+                            return
+                        new_arr = arr[:, cut_n:].copy()
+                        if fade_n > 2 and new_arr.shape[1] > fade_n:
+                            new_arr[:, :fade_n] *= np.linspace(0.0, 1.0, fade_n)[None, :]
+                        st.audio = new_arr
+                        st.timeline_offset_sec = max(0.0, float(getattr(st, "timeline_offset_sec", 0.0)) + float(cut_n) / float(sr_q))
+                    else:
+                        keep_sec = float(payload.get("keep_sec") or (float(arr.shape[1]) / float(sr_q) + delta_sec))
+                        keep_n = max(64, min(arr.shape[1], int(round(keep_sec * sr_q))))
+                        new_arr = arr[:, :keep_n].copy()
+                        if fade_n > 2 and new_arr.shape[1] > fade_n:
+                            new_arr[:, -fade_n:] *= np.linspace(1.0, 0.0, fade_n)[None, :]
+                        st.audio = new_arr
+                    self._send_json({
+                        "ok": True, "action": "trim",
+                        "offset_sec": round(float(getattr(st, "timeline_offset_sec", 0.0)), 4),
+                        "duration_sec": round(float(st.audio.shape[1]) / float(sr_q), 4),
+                    })
+                    return
+                if action == "move":
+                    new_off_sec = max(0.0, float(payload.get("offset_sec") or 0.0))
+                    st.timeline_offset_sec = new_off_sec
+                    self._send_json({"ok": True, "action": "move", "offset_sec": round(new_off_sec, 4)})
+                    return
+                if action == "fade":
+                    arr = st.audio
+                    if arr is None or arr.shape[1] < 32:
+                        self._send_json({"detail": "Fade uygulanacak ses verisi yok."}, status=400)
+                        return
+                    fi_sec = max(0.0, float(payload.get("fade_in_sec") or 0.0))
+                    fo_sec = max(0.0, float(payload.get("fade_out_sec") or 0.0))
+                    out = arr.astype(np.float64, copy=True)
+                    fi_n = min(out.shape[1] // 2, int(round(fi_sec * sr_q)))
+                    fo_n = min(out.shape[1] // 2, int(round(fo_sec * sr_q)))
+                    if fi_n > 4:
+                        curve_in = 0.5 * (1.0 - np.cos(np.pi * np.linspace(0.0, 1.0, fi_n)))
+                        out[:, :fi_n] *= curve_in[None, :]
+                    if fo_n > 4:
+                        curve_out = 0.5 * (1.0 + np.cos(np.pi * np.linspace(0.0, 1.0, fo_n)))
+                        out[:, -fo_n:] *= curve_out[None, :]
+                    st.audio = out
+                    self._send_json({"ok": True, "action": "fade", "fade_in_sec": fi_sec, "fade_out_sec": fo_sec})
+                    return
+                if action == "pitch_warp":
+                    arr = st.audio
+                    if arr is None or arr.shape[1] < 64:
+                        self._send_json({"detail": "Ses verisi yok."}, status=400)
+                        return
+                    pitch_st = float(np.clip(payload.get("pitch_st") or 0.0, -12.0, 12.0))
+                    stretch = float(np.clip(payload.get("stretch_ratio") or 1.0, 0.5, 2.0))
+                    out = arr.astype(np.float64, copy=True)
+                    if abs(stretch - 1.0) > 0.015:
+                        out = _time_stretch_keep_pitch(out, stretch, sr_q)
+                    if abs(pitch_st) > 0.05:
+                        # Pitch shift while keeping duration via stretch compensation
+                        r_p = 2.0 ** (pitch_st / 12.0)
+                        out = _resample_oneshot(out, pitch_st)
+                        out = _time_stretch_keep_pitch(out, r_p, sr_q)
+                    st.audio = out
+                    self._send_json({
+                        "ok": True, "action": "pitch_warp",
+                        "duration_sec": round(float(out.shape[1]) / float(sr_q), 4),
+                    })
+                    return
+                if action == "duplicate":
+                    target_bar = max(0.0, float(payload.get("target_bar") or 0.0))
+                    copy_name = f"{st.name}_Copy"
+                    idx_c = 2
+                    while any(x.name == copy_name for x in stems_list):
+                        copy_name = f"{st.name}_C{idx_c}"
+                        idx_c += 1
+                    new_st = AudioStem(name=copy_name, filename=f"{copy_name}.wav", sr=sr_q, audio=st.audio.copy(), role=getattr(st, "role", "other"))
+                    new_st.timeline_offset_sec = target_bar * bar_sec
+                    stems_list.append(new_st)
+                    sess["stems"] = stems_list
+                    self._send_json({
+                        "ok": True, "action": "duplicate",
+                        "new_stem": {
+                            "name": copy_name, "role": new_st.role,
+                            "offset_sec": round(new_st.timeline_offset_sec, 4),
+                            "duration_sec": round(float(new_st.audio.shape[1]) / float(sr_q), 4),
+                        },
+                    })
+                    return
+                self._send_json({"ok": True})
+                return
+
+            if path == "/api/playlist/render":
+                import base64, io, wave
+                payload = json.loads(self._read_body().decode("utf-8"))
+                session_id = str(payload.get("session_id") or "")
+                sess = _get_session(session_id)
+                stems_list = sess.get("stems") or []
+                bpm = float(payload.get("bpm") or 130.0)
+                total_bars = int(max(2, min(256, int(payload.get("total_bars") or 16))))
+                clips = payload.get("clips") or []
+                seq_patterns = payload.get("seq_patterns") or {}
+                pr_patterns = payload.get("pr_patterns") or {}
+                sampler_params = payload.get("sampler_params") or {}
+                key_str = str(payload.get("key") or "C minor")
+                swing = float(payload.get("swing") or 0.0)
+                humanize = float(payload.get("humanize") or 0.0)
+                strum_ms = float(payload.get("strum_ms") or 0.0)
+                chorus_mix = float(payload.get("chorus_mix") or 0.0)
+                reverb_mix = float(payload.get("reverb_mix") or 0.0)
+                sr_q = 48000
+                oneshots_map = {
+                    k: (v["audio"], v["sr"])
+                    for k, v in (sess.get("oneshots") or {}).items()
+                    if isinstance(v, dict) and v.get("audio") is not None
+                }
+                rendered = render_playlist_arrangement(
+                    sr=sr_q, bpm=bpm, total_bars=total_bars,
+                    playlist_clips=clips, seq_patterns=seq_patterns, pr_patterns=pr_patterns,
+                    oneshots=oneshots_map, sampler_params=sampler_params,
+                    key_str=key_str, swing=swing, humanize=humanize,
+                    strum_ms=strum_ms, chorus_mix=chorus_mix, reverb_mix=reverb_mix,
+                )
+                if not rendered:
+                    self._send_json({"detail": "Playlist üzerinde aktif bir pattern bloğu yok."}, status=400)
+                    return
+                role_map = {"Playlist_Beat": "drum_loop", "Playlist_Melodi": "melody", "Playlist_808": "808"}
+                added = []
+                max_n = max(arr.shape[1] for arr in rendered.values())
+                mix_buf = np.zeros((2, max_n), dtype=np.float64)
+                for s_name, arr in rendered.items():
+                    rl = role_map.get(s_name, "other")
+                    ex = next((s for s in stems_list if s.name == s_name), None)
+                    if ex is not None:
+                        ex.audio = arr.copy()
+                    else:
+                        stems_list.append(AudioStem(name=s_name, filename=f"{s_name}.wav", sr=sr_q, audio=arr.copy(), role=rl))
+                    added.append({"name": s_name, "role": rl})
+                    mix_buf[:, : arr.shape[1]] += arr
+                sess["stems"] = stems_list
+                auto_lanes = payload.get("auto_lanes") or {}
+                if auto_lanes:
+                    sess["auto_lanes"] = auto_lanes
+                    mix_buf = apply_playlist_automation(mix_buf, sr_q, bpm, auto_lanes)
+                mix_buf = np.tanh(mix_buf * 0.92) / np.tanh(0.92)
+                pcm = (np.clip(mix_buf.T, -1.0, 1.0) * 32767.0).astype(np.int16)
+                buf = io.BytesIO()
+                with wave.open(buf, "wb") as wf:
+                    wf.setnchannels(2)
+                    wf.setsampwidth(2)
+                    wf.setframerate(sr_q)
+                    wf.writeframes(pcm.tobytes())
+                self._send_json({
+                    "ok": True,
+                    "added_stems": added,
+                    "duration_sec": round(float(max_n) / float(sr_q), 2),
+                    "audio_b64": base64.b64encode(buf.getvalue()).decode("ascii"),
+                })
+                return
+
+            if path == "/api/project/export_split_mix":
+                import base64, io, wave
+                payload = json.loads(self._read_body().decode("utf-8"))
+                session_id = str(payload.get("session_id") or "")
+                mode = str(payload.get("mode") or "instrumental").lower()
+                sess = _get_session(session_id)
+                stems_list = sess.get("stems") or []
+                vocal_roles = {"vocal_lead", "vocal_double", "vocal_harmony", "vocal_adlib", "vocals"}
+                picked = [
+                    s for s in stems_list
+                    if (getattr(s, "role", "") in vocal_roles) == (mode == "acapella")
+                    and s.audio is not None and s.audio.shape[1] >= 16
+                ]
+                if not picked:
+                    lbl_m = "vokal (Acapella)" if mode == "acapella" else "enstrümantal"
+                    self._send_json({"detail": f"Projede {lbl_m} kanalı bulunamadı."}, status=400)
+                    return
+                sr_q = int(getattr(picked[0], "sr", 48000) or 48000)
+                max_n = max(int(round(float(getattr(s, "timeline_offset_sec", 0.0)) * sr_q)) + s.audio.shape[1] for s in picked)
+                mix_buf = np.zeros((2, max_n), dtype=np.float64)
+                for s in picked:
+                    arr = s.audio if s.audio.ndim == 2 else np.vstack([s.audio, s.audio])
+                    off_n = max(0, int(round(float(getattr(s, "timeline_offset_sec", 0.0)) * sr_q)))
+                    mix_buf[:, off_n : off_n + arr.shape[1]] += arr
+                pk = float(np.max(np.abs(mix_buf)))
+                if pk > 0.94:
+                    mix_buf = mix_buf / pk * 0.94
+                pcm = (np.clip(mix_buf.T, -1.0, 1.0) * 32767.0).astype(np.int16)
+                buf = io.BytesIO()
+                with wave.open(buf, "wb") as wf:
+                    wf.setnchannels(2); wf.setsampwidth(2); wf.setframerate(sr_q); wf.writeframes(pcm.tobytes())
+                self._send_json({
+                    "ok": True,
+                    "filename": f"DistortedStudio_{mode}.wav",
+                    "audio_b64": base64.b64encode(buf.getvalue()).decode("ascii"),
+                })
+                return
+
+            if path == "/api/project/preview_mix":
+                import base64, io, wave
+                payload = json.loads(self._read_body().decode("utf-8"))
+                session_id = str(payload.get("session_id") or "")
+                sess = _get_session(session_id)
+                stems_list = sess.get("stems") or []
+                if not stems_list:
+                    self._send_json({"detail": "Projede henüz ses kanalı yok. Beat Sequencer veya Piano Roll ile kanal ekleyin."}, status=400)
+                    return
+                ui_states = {str(x.get("name")): x for x in (payload.get("stems_state") or []) if isinstance(x, dict)}
+                any_solo = any(bool(ui_states.get(s.name, {}).get("solo", s.solo)) for s in stems_list)
+                sr_q = int(getattr(stems_list[0], "sr", 48000) or 48000)
+                max_n = 0
+                active_items = []
+                for s in stems_list:
+                    st_ui = ui_states.get(s.name, {})
+                    is_solo = bool(st_ui.get("solo", s.solo))
+                    is_mute = bool(st_ui.get("mute", s.mute))
+                    if any_solo and not is_solo:
+                        continue
+                    if not any_solo and is_mute:
+                        continue
+                    arr = s.audio
+                    if arr is None or arr.shape[1] < 8:
+                        continue
+                    if arr.ndim == 1:
+                        arr = np.vstack([arr, arr])
+                    gain_db = float(st_ui.get("gainDb", getattr(s, "gain_db", 0.0)))
+                    off_n = max(0, int(round(float(getattr(s, "timeline_offset_sec", 0.0)) * sr_q)))
+                    max_n = max(max_n, off_n + arr.shape[1])
+                    active_items.append((arr, 10.0 ** (np.clip(gain_db, -36.0, 12.0) / 20.0), off_n))
+                if not active_items or max_n < 16:
+                    self._send_json({"detail": "Dinlenecek aktif (susturulmamış) kanal bulunamadı."}, status=400)
+                    return
+                mix_buf = np.zeros((2, max_n), dtype=np.float64)
+                for arr, g_lin, off_n in active_items:
+                    end_n = off_n + arr.shape[1]
+                    mix_buf[:, off_n:end_n] += arr * g_lin
+                pk = float(np.max(np.abs(mix_buf)))
+                if pk > 0.94:
+                    mix_buf = np.tanh(mix_buf / max(1.0, pk) * 0.95) / np.tanh(0.95) * 0.94
+                pcm = (np.clip(mix_buf.T, -1.0, 1.0) * 32767.0).astype(np.int16)
+                buf = io.BytesIO()
+                with wave.open(buf, "wb") as wf:
+                    wf.setnchannels(2)
+                    wf.setsampwidth(2)
+                    wf.setframerate(sr_q)
+                    wf.writeframes(pcm.tobytes())
+                self._send_json({
+                    "ok": True,
+                    "active_count": len(active_items),
+                    "duration_sec": round(float(max_n) / float(sr_q), 2),
+                    "audio_b64": base64.b64encode(buf.getvalue()).decode("ascii"),
+                })
+                return
+
+            if path == "/api/sampler/slice_oneshot":
+                payload = json.loads(self._read_body().decode("utf-8"))
+                session_id = str(payload.get("session_id") or "")
+                lane = str(payload.get("lane") or "melody").strip().lower()
+                sess = _get_session(session_id)
+                os_entry = (sess.get("oneshots") or {}).get(lane)
+                if not isinstance(os_entry, dict):
+                    self._send_json({"detail": "Bu kanalda yüklü One-Shot bulunamadı."}, status=404)
+                    return
+                slices = detect_transient_slices(os_entry["audio"], os_entry["sr"], max_slices=16)
+                self._send_json({"ok": True, "lane": lane, "slices": slices})
+                return
+
+            if path == "/api/sequencer/render":
+                import base64, io, wave
+                payload = json.loads(self._read_body().decode("utf-8"))
+                session_id = str(payload.get("session_id") or "")
+                sess = _get_session(session_id)
+                stems_list = sess.get("stems") or []
+                bpm = float(payload.get("bpm") or 130.0)
+                bars = int(max(1, min(16, int(payload.get("bars") or 2))))
+                lanes_in = payload.get("lanes") or payload.get("pattern") or {}
+                swing = float(payload.get("swing") or 0.0)
+                humanize = float(payload.get("humanize") or 0.0)
+                key_str = str(payload.get("key") or "C minor")
+                split_stems = bool(payload.get("split_stems", False))
+                preview_only = bool(payload.get("preview_only", False))
+                sr_q = 48000
+                oneshots_map = {
+                    k: (v["audio"], v["sr"])
+                    for k, v in (sess.get("oneshots") or {}).items()
+                    if isinstance(v, dict) and v.get("audio") is not None
+                }
+                sampler_params = payload.get("sampler_params") or {}
+                bus_glue = bool(payload.get("bus_glue", True))
+                sidechain_808 = float(payload.get("sidechain_808") or 0.0)
+                mix_buf, per_lane = render_advanced_step_sequencer(
+                    sr=sr_q, bpm=bpm, bars=bars, lanes=lanes_in,
+                    oneshots=oneshots_map, swing=swing, humanize=humanize, key_str=key_str,
+                    sampler_params=sampler_params, bus_glue=bus_glue, sidechain_808=sidechain_808,
+                )
+                added_stems = []
+                stem_name = str(payload.get("name") or f"StepSeq_{int(bpm)}BPM")
+                if not preview_only:
+                    if split_stems:
+                        lane_role_map = {
+                            "kick": ("Seq_Kick", "kick"),
+                            "snare": ("Seq_Snare", "snare"),
+                            "clap": ("Seq_Clap", "clap"),
+                            "hat": ("Seq_Hat", "hihat"),
+                            "bass808": ("Seq_808", "808"),
+                        }
+                        for ln, arr in per_lane.items():
+                            if float(np.max(np.abs(arr))) < 1e-4:
+                                continue
+                            s_nm, s_rl = lane_role_map.get(ln, (f"Seq_{ln}", "drum_loop"))
+                            ex = next((s for s in stems_list if s.name == s_nm), None)
+                            if ex is not None:
+                                ex.audio = arr.copy()
+                            else:
+                                stems_list.append(AudioStem(name=s_nm, filename=f"{s_nm}.wav", sr=sr_q, audio=arr.copy(), role=s_rl))
+                            added_stems.append({"name": s_nm, "role": s_rl})
+                    else:
+                        ex = next((s for s in stems_list if s.name == stem_name), None)
+                        if ex is not None:
+                            ex.audio = mix_buf.copy()
+                        else:
+                            stems_list.append(AudioStem(name=stem_name, filename=f"{stem_name}.wav", sr=sr_q, audio=mix_buf.copy(), role="drum_loop"))
+                        added_stems.append({"name": stem_name, "role": "drum_loop"})
+                    sess["stems"] = stems_list
+                pcm = (np.clip(mix_buf.T, -1.0, 1.0) * 32767.0).astype(np.int16)
+                buf = io.BytesIO()
+                with wave.open(buf, "wb") as wf:
+                    wf.setnchannels(2)
+                    wf.setsampwidth(2)
+                    wf.setframerate(sr_q)
+                    wf.writeframes(pcm.tobytes())
+                self._send_json({
+                    "stem_name": stem_name,
+                    "added_stems": added_stems,
+                    "audio_b64": base64.b64encode(buf.getvalue()).decode("ascii"),
+                })
+                return
+
+            if path == "/api/pianoroll/render":
+                import base64, io, wave
+                payload = json.loads(self._read_body().decode("utf-8"))
+                session_id = str(payload.get("session_id") or "")
+                sess = _get_session(session_id)
+                stems_list = sess.get("stems") or []
+                bpm = float(payload.get("bpm") or 130.0)
+                bars = int(max(1, min(16, int(payload.get("bars") or 2))))
+                notes = payload.get("notes") or []
+                target_role = str(payload.get("target_role") or "melody").strip().lower()
+                attack_ms = float(payload.get("attack_ms") if payload.get("attack_ms") is not None else 4.0)
+                release_ms = float(payload.get("release_ms") if payload.get("release_ms") is not None else 95.0)
+                preview_only = bool(payload.get("preview_only", False))
+                os_key = "bass808" if target_role == "808" else "melody"
+                os_entry = (sess.get("oneshots") or {}).get(os_key)
+                os_audio = os_entry["audio"] if isinstance(os_entry, dict) else None
+                os_sr = os_entry["sr"] if isinstance(os_entry, dict) else None
+                root_override = payload.get("root_midi")
+                root_m = float(root_override) if root_override is not None else (os_entry.get("root_midi") if isinstance(os_entry, dict) else None)
+                sr_q = 48000
+                sampler_params = payload.get("sampler_params") or {}
+                strum_ms = float(payload.get("strum_ms") or 0.0)
+                chorus_mix = float(payload.get("chorus_mix") or 0.0)
+                reverb_mix = float(payload.get("reverb_mix") or 0.0)
+                mel_buf = render_piano_roll_melody(
+                    sr=sr_q, bpm=bpm, bars=bars, notes=notes,
+                    oneshot_audio=os_audio, oneshot_sr=os_sr,
+                    root_midi=root_m, attack_ms=attack_ms, release_ms=release_ms,
+                    sampler_params=sampler_params, strum_ms=strum_ms,
+                    chorus_mix=chorus_mix, reverb_mix=reverb_mix,
+                )
+                role_val = "808" if target_role == "808" else "melody"
+                stem_name = str(payload.get("name") or (f"PianoRoll_808_{int(bpm)}BPM" if target_role == "808" else f"PianoRoll_Melody_{int(bpm)}BPM"))
+                if not preview_only:
+                    ex = next((s for s in stems_list if s.name == stem_name), None)
+                    if ex is not None:
+                        ex.audio = mel_buf.copy()
+                    else:
+                        stems_list.append(AudioStem(name=stem_name, filename=f"{stem_name}.wav", sr=sr_q, audio=mel_buf.copy(), role=role_val))
+                    sess["stems"] = stems_list
+                pcm = (np.clip(mel_buf.T, -1.0, 1.0) * 32767.0).astype(np.int16)
+                buf = io.BytesIO()
+                with wave.open(buf, "wb") as wf:
+                    wf.setnchannels(2)
+                    wf.setsampwidth(2)
+                    wf.setframerate(sr_q)
+                    wf.writeframes(pcm.tobytes())
+                self._send_json({
+                    "stem_name": stem_name,
+                    "role": role_val,
+                    "used_oneshot": os_entry["filename"] if isinstance(os_entry, dict) else "Dahili 64-bit Harmonic Synth",
+                    "audio_b64": base64.b64encode(buf.getvalue()).decode("ascii"),
+                })
+                return
+
+            if path == "/api/neural/download_model":
+                payload = json.loads(self._read_body().decode("utf-8"))
+                model_id = str(payload.get("model_id") or "dtln_vocal_clean")
+                st_dl = start_curated_onnx_download(model_id)
+                self._send_json(st_dl)
+                return
+
+            if path == "/api/vocal/analyze_polyphonic":
+                payload = json.loads(self._read_body().decode("utf-8"))
+                session_id = str(payload.get("session_id") or "")
+                sess = _get_session(session_id)
+                stems_list = sess.get("stems") or []
+                req_roles = payload.get("stem_roles") or {}
+                if isinstance(req_roles, dict) and req_roles:
+                    for _sr_st in stems_list:
+                        if _sr_st.name in req_roles and str(req_roles[_sr_st.name]).strip():
+                            _sr_st.role = str(req_roles[_sr_st.name]).strip()
+                v_info = analyze_vocal_presence(stems_list)
+                v_names = v_info.get("vocal_stems") or []
+                if not v_names:
+                    self._send_json({"detail": "Polifonik analiz için vokal kanalı bulunamadı."}, status=400)
+                    return
+                target_name = str(payload.get("stem_name") or v_names[0])
+                target_stem = next((s for s in stems_list if s.name == target_name), None) or next((s for s in stems_list if s.name == v_names[0]), None)
+                analysis = sess.get("analysis")
+                key_str = str(payload.get("key") or (getattr(analysis, "key", None) if analysis else None) or "C minor")
+                res_poly = analyze_polyphonic_vocal_notes(target_stem.audio, int(target_stem.sr), key_str=key_str)
+                self._send_json(res_poly)
+                return
+
+            if path == "/api/vocal/split_breath":
+                import base64, io, wave
+                payload = json.loads(self._read_body().decode("utf-8"))
+                session_id = str(payload.get("session_id") or "")
+                sess = _get_session(session_id)
+                stems_list = sess.get("stems") or []
+                req_roles = payload.get("stem_roles") or {}
+                if isinstance(req_roles, dict) and req_roles:
+                    for _sr_st in stems_list:
+                        if _sr_st.name in req_roles and str(req_roles[_sr_st.name]).strip():
+                            _sr_st.role = str(req_roles[_sr_st.name]).strip()
+                v_info = analyze_vocal_presence(stems_list)
+                v_names = v_info.get("vocal_stems") or []
+                if not v_names:
+                    self._send_json({"detail": "Nefes ayırma için vokal kanalı bulunamadı."}, status=400)
+                    return
+                target_name = str(payload.get("stem_name") or v_names[0])
+                target_stem = next((s for s in stems_list if s.name == target_name), None) or next((s for s in stems_list if s.name == v_names[0]), None)
+                sr_b = int(target_stem.sr)
+                b_thresh = float(payload.get("breath_thresh", 0.38))
+                clean_v, breath_only, b_cnt = split_vocal_breath_channel(target_stem.audio, sr_b, breath_thresh=b_thresh)
+                target_stem.audio = clean_v.copy()
+                b_name = f"{target_stem.name}_Breath"
+                ex = next((s for s in stems_list if s.name == b_name), None)
+                if ex is not None:
+                    ex.audio = breath_only.copy()
+                    ex.role = "vocal_adlib"
+                else:
+                    stems_list.append(AudioStem(name=b_name, filename=f"{b_name}.wav", sr=sr_b, audio=breath_only.copy(), role="vocal_adlib"))
+                peak = float(np.max(np.abs(breath_only))) + 1e-12
+                norm = breath_only * (0.85 / peak) if peak > 0.85 else breath_only
+                pcm = (np.clip(norm.T, -1.0, 1.0) * 32767.0).astype(np.int16)
+                buf = io.BytesIO()
+                with wave.open(buf, "wb") as wf:
+                    wf.setnchannels(2)
+                    wf.setsampwidth(2)
+                    wf.setframerate(sr_b)
+                    wf.writeframes(pcm.tobytes())
+                self._send_json({
+                    "breath_stem_name": b_name,
+                    "breath_count": int(b_cnt),
+                    "audio_b64": base64.b64encode(buf.getvalue()).decode("ascii"),
+                })
+                return
+
+            if path == "/api/vocal/align_lyrics":
+                payload = json.loads(self._read_body().decode("utf-8"))
+                session_id = str(payload.get("session_id") or "")
+                sess = _get_session(session_id)
+                stems_list = sess.get("stems") or []
+                req_roles = payload.get("stem_roles") or {}
+                if isinstance(req_roles, dict) and req_roles:
+                    for _sr_st in stems_list:
+                        if _sr_st.name in req_roles and str(req_roles[_sr_st.name]).strip():
+                            _sr_st.role = str(req_roles[_sr_st.name]).strip()
+                v_info = analyze_vocal_presence(stems_list)
+                v_names = v_info.get("vocal_stems") or []
+                if not v_names:
+                    self._send_json({"detail": "Söz hizalama için vokal kanalı bulunamadı."}, status=400)
+                    return
+                target_name = str(payload.get("stem_name") or v_names[0])
+                target_stem = next((s for s in stems_list if s.name == target_name), None) or next((s for s in stems_list if s.name == v_names[0]), None)
+                lyrics = str(payload.get("lyrics") or "")
+                aligned = align_lyrics_to_vocal_syllables(target_stem.audio, int(target_stem.sr), lyrics)
+                self._send_json({"words": aligned, "count": len(aligned)})
+                return
+
+            if path == "/api/neural/upload_model":
+                import base64
+                payload = json.loads(self._read_body().decode("utf-8"))
+                fname = os.path.basename(str(payload.get("filename") or "custom_model.onnx"))
+                if not fname.lower().endswith(".onnx"):
+                    self._send_json({"detail": "Yalnızca .onnx uzantılı nöral modeller yüklenebilir."}, status=400)
+                    return
+                raw_b64 = str(payload.get("data_b64") or "")
+                raw_bytes = base64.b64decode(raw_b64)
+                os.makedirs(MODELS_DIR, exist_ok=True)
+                with open(os.path.join(MODELS_DIR, fname), "wb") as mf:
+                    mf.write(raw_bytes)
+                self._send_json(get_neural_status())
+                return
+
+            if path == "/api/atmos/binaural_preview":
+                import base64, io, wave
+                payload = json.loads(self._read_body().decode("utf-8"))
+                session_id = str(payload.get("session_id") or "")
+                sess = _get_session(session_id)
+                stems_list = sess.get("stems") or []
+                if not stems_list:
+                    self._send_json({"detail": "Binaural ön-dinleme için önce kanalları yükleyin."}, status=400)
+                    return
+                sr_b = int(stems_list[0].sr)
+                bin_audio, bin_log = render_atmos_binaural_preview(stems_list, sr=sr_b, max_sec=12.0)
+                pcm = (np.clip(bin_audio.T, -1.0, 1.0) * 32767.0).astype(np.int16)
+                buf = io.BytesIO()
+                with wave.open(buf, "wb") as wf:
+                    wf.setnchannels(2)
+                    wf.setsampwidth(2)
+                    wf.setframerate(sr_b)
+                    wf.writeframes(pcm.tobytes())
+                self._send_json({
+                    "audio_b64": base64.b64encode(buf.getvalue()).decode("ascii"),
+                    "log": bin_log,
+                    "duration_sec": float(round(bin_audio.shape[1] / float(sr_b), 2)),
+                })
+                return
+
+            if path == "/api/vocal/generate_harmonies":
+                import base64, io, wave
+                payload = json.loads(self._read_body().decode("utf-8"))
+                session_id = str(payload.get("session_id") or "")
+                sess = _get_session(session_id)
+                stems_list = sess.get("stems") or []
+                req_roles = payload.get("stem_roles") or {}
+                if isinstance(req_roles, dict) and req_roles:
+                    for _sr_st in stems_list:
+                        if _sr_st.name in req_roles and str(req_roles[_sr_st.name]).strip():
+                            _sr_st.role = str(req_roles[_sr_st.name]).strip()
+                v_info = analyze_vocal_presence(stems_list)
+                v_names = v_info.get("vocal_stems") or []
+                if not v_names:
+                    self._send_json({"detail": "Armoni üretmek için vokal kanalı bulunamadı."}, status=400)
+                    return
+                target_name = str(payload.get("stem_name") or v_names[0])
+                target_stem = next((s for s in stems_list if s.name == target_name), None) or next((s for s in stems_list if s.name == v_names[0]), None)
+                if target_stem is None:
+                    self._send_json({"detail": "Vokal kanalı bulunamadı."}, status=404)
+                    return
+                analysis = sess.get("analysis")
+                key_str = str(payload.get("key") or (getattr(analysis, "key", None) if analysis else None) or "C minor")
+                intervals = payload.get("intervals") or ["third_up", "fifth_up", "octave_down"]
+                add_to_session = bool(payload.get("add_to_session", False))
+                sr_h = int(target_stem.sr)
+                harm_list = generate_vocal_harmony_tracks(target_stem.audio, sr_h, key_str=key_str, intervals=intervals)
+                out_tracks = []
+                for h_item in harm_list:
+                    arr2 = h_item["audio"]
+                    peak = float(np.max(np.abs(arr2))) + 1e-12
+                    norm = arr2 * (0.85 / peak) if peak > 0.85 else arr2
+                    pcm = (np.clip(norm.T, -1.0, 1.0) * 32767.0).astype(np.int16)
+                    buf = io.BytesIO()
+                    with wave.open(buf, "wb") as wf:
+                        wf.setnchannels(2)
+                        wf.setsampwidth(2)
+                        wf.setframerate(sr_h)
+                        wf.writeframes(pcm.tobytes())
+                    h_name = f"{target_stem.name}_{h_item['id']}"
+                    if add_to_session:
+                        existing = next((s for s in stems_list if s.name == h_name), None)
+                        if existing is not None:
+                            existing.audio = arr2.copy()
+                            existing.role = "vocal_harmony"
+                        else:
+                            stems_list.append(AudioStem(name=h_name, filename=f"{h_name}.wav", sr=sr_h, audio=arr2.copy(), role="vocal_harmony"))
+                    out_tracks.append({
+                        "id": h_item["id"],
+                        "name": h_name,
+                        "label": h_item["label"],
+                        "audio_b64": base64.b64encode(buf.getvalue()).decode("ascii"),
+                    })
+                self._send_json({"key": key_str, "tracks": out_tracks, "added_to_session": add_to_session})
+                return
+
+            if path == "/api/vocal/comp_takes":
+                import base64, io, wave
+                payload = json.loads(self._read_body().decode("utf-8"))
+                session_id = str(payload.get("session_id") or "")
+                sess = _get_session(session_id)
+                stems_list = sess.get("stems") or []
+                take_names = payload.get("take_names") or []
+                regions = payload.get("regions") or []
+                takes_objs = [s for n in take_names for s in stems_list if s.name == n]
+                if not takes_objs:
+                    self._send_json({"detail": "Birleştirilecek vokal take kanalları bulunamadı."}, status=400)
+                    return
+                sr_c = int(takes_objs[0].sr)
+                comp_audio, comp_log = comp_vocal_takes_by_regions([t.audio for t in takes_objs], sr_c, regions)
+                if bool(payload.get("apply_to_lead", True)):
+                    takes_objs[0].audio = comp_audio.copy()
+                    takes_objs[0].role = "vocal_lead"
+                peak = float(np.max(np.abs(comp_audio))) + 1e-12
+                norm = comp_audio * (0.88 / peak) if peak > 0.88 else comp_audio
+                pcm = (np.clip(norm.T, -1.0, 1.0) * 32767.0).astype(np.int16)
+                buf = io.BytesIO()
+                with wave.open(buf, "wb") as wf:
+                    wf.setnchannels(2)
+                    wf.setsampwidth(2)
+                    wf.setframerate(sr_c)
+                    wf.writeframes(pcm.tobytes())
+                self._send_json({
+                    "lead_name": takes_objs[0].name,
+                    "log": comp_log,
+                    "audio_b64": base64.b64encode(buf.getvalue()).decode("ascii"),
+                })
+                return
+
+            if path == "/api/vocal/analyze_repairs":
+                payload = json.loads(self._read_body().decode("utf-8"))
+                session_id = str(payload.get("session_id") or "")
+                sess = _get_session(session_id)
+                stems_list = sess.get("stems") or []
+                req_roles = payload.get("stem_roles") or {}
+                if isinstance(req_roles, dict) and req_roles:
+                    for _sr_st in stems_list:
+                        if _sr_st.name in req_roles and str(req_roles[_sr_st.name]).strip():
+                            _sr_st.role = str(req_roles[_sr_st.name]).strip()
+                v_info = analyze_vocal_presence(stems_list)
+                v_names = v_info.get("vocal_stems") or []
+                if not v_names:
+                    self._send_json({"detail": "Analiz için vokal kanalı bulunamadı."}, status=400)
+                    return
+                target_name = str(payload.get("stem_name") or v_names[0])
+                target_stem = next((s for s in stems_list if s.name == target_name), None) or next((s for s in stems_list if s.name == v_names[0]), None)
+                if target_stem is None:
+                    self._send_json({"detail": "Vokal kanalı bulunamadı."}, status=404)
+                    return
+                rep = analyze_vocal_repair_hotspots(
+                    target_stem,
+                    sib_thresh=float(payload.get("sib_thresh", 0.55)),
+                    plo_thresh=float(payload.get("plo_thresh", 0.65)),
+                    breath_thresh=float(payload.get("breath_thresh", 0.38)),
+                )
+                self._send_json(rep)
+                return
+
+            if path == "/api/vocal/preview_chain":
+                import base64, io, wave
+                payload = json.loads(self._read_body().decode("utf-8"))
+                session_id = str(payload.get("session_id") or "")
+                sess = _get_session(session_id)
+                stems_list = sess.get("stems") or []
+                req_roles = payload.get("stem_roles") or {}
+                if isinstance(req_roles, dict) and req_roles:
+                    for _sr_st in stems_list:
+                        if _sr_st.name in req_roles and str(req_roles[_sr_st.name]).strip():
+                            _sr_st.role = str(req_roles[_sr_st.name]).strip()
+                v_info = analyze_vocal_presence(stems_list)
+                v_names = v_info.get("vocal_stems") or []
+                if not v_names:
+                    self._send_json({"detail": "Ön-dinleme için vokal kanalı bulunamadı."}, status=400)
+                    return
+                target_name = str(payload.get("stem_name") or v_names[0])
+                target_stem = next((s for s in stems_list if s.name == target_name), None) or next((s for s in stems_list if s.name == v_names[0]), None)
+                if target_stem is None:
+                    self._send_json({"detail": "Vokal kanalı bulunamadı."}, status=404)
+                    return
+                sr = int(target_stem.sr)
+                n_tot = target_stem.audio.shape[1]
+                win_len = min(n_tot, int(8.0 * sr))
+                # Pick loudest 8-sec window
+                best_s = 0
+                if n_tot > win_len:
+                    step = max(1, int(0.5 * sr))
+                    best_e = -1.0
+                    mono_p = 0.5 * (target_stem.audio[0] + target_stem.audio[1])
+                    for st_i in range(0, n_tot - win_len, step):
+                        en = float(np.mean(mono_p[st_i : st_i + win_len] ** 2))
+                        if en > best_e:
+                            best_e = en
+                            best_s = st_i
+                slice_raw = target_stem.audio[:, best_s : best_s + win_len].copy()
+                tmp_stem = AudioStem(name=target_stem.name, filename=target_stem.filename, sr=sr, audio=slice_raw.copy(), role=target_stem.role)
+                analysis = sess.get("analysis")
+                key_str = str(payload.get("key") or (getattr(analysis, "key", None) if analysis else None) or "C minor")
+                bpm_val = float(payload.get("bpm") or (getattr(analysis, "bpm", None) if analysis else None) or 130.0)
+                _p_vcfg = dict(payload.get("vocal_settings") or {})
+                if float(_p_vcfg.get("vocal_debleed", 0.0)) > 0.03:
+                    _non_v = [b for b in stems_list if b.role not in ("vocal_lead", "vocal_double", "vocal_harmony", "vocal_adlib") and not b.diagnostics.is_empty]
+                    if _non_v:
+                        _b_sl = np.zeros((2, win_len), dtype=np.float64)
+                        for _nb in _non_v:
+                            _end_b = min(_nb.audio.shape[1], best_s + win_len)
+                            if _end_b > best_s:
+                                _b_sl[:, : _end_b - best_s] += _nb.audio[:, best_s:_end_b]
+                        _p_vcfg["beat_ref_audio"] = _b_sl
+                v_logs = process_vocal_recording_chain(tmp_stem, bpm=bpm_val, key_str=key_str, vocal_settings=_p_vcfg)
+
+                def _to_wav_b64(arr2):
+                    peak = float(np.max(np.abs(arr2))) + 1e-12
+                    norm = arr2 * (0.88 / peak) if peak > 0.88 else arr2
+                    pcm = (np.clip(norm.T, -1.0, 1.0) * 32767.0).astype(np.int16)
+                    buf = io.BytesIO()
+                    with wave.open(buf, "wb") as wf:
+                        wf.setnchannels(2)
+                        wf.setsampwidth(2)
+                        wf.setframerate(sr)
+                        wf.writeframes(pcm.tobytes())
+                    return base64.b64encode(buf.getvalue()).decode("ascii")
+
+                self._send_json({
+                    "stem_name": tmp_stem.name,
+                    "role": tmp_stem.role,
+                    "start_sec": round(best_s / float(sr), 2),
+                    "duration_sec": round(win_len / float(sr), 2),
+                    "before_b64": _to_wav_b64(slice_raw),
+                    "after_b64": _to_wav_b64(tmp_stem.audio),
+                    "telemetry": getattr(tmp_stem, "vocal_telemetry", {}),
+                    "logs": v_logs,
+                })
+                return
+
+            if path == "/api/vocal/note_audio":
+                import base64, io, wave
+                payload = json.loads(self._read_body().decode("utf-8"))
+                session_id = str(payload.get("session_id") or "")
+                sess = _get_session(session_id)
+                stems_list = sess.get("stems") or []
+                req_roles = payload.get("stem_roles") or {}
+                if isinstance(req_roles, dict) and req_roles:
+                    for _sr_st in stems_list:
+                        if _sr_st.name in req_roles and str(req_roles[_sr_st.name]).strip():
+                            _sr_st.role = str(req_roles[_sr_st.name]).strip()
+                v_info = analyze_vocal_presence(stems_list)
+                v_names = v_info.get("vocal_stems") or []
+                target_name = str(payload.get("stem_name") or (v_names[0] if v_names else ""))
+                target_stem = next((s for s in stems_list if s.name == target_name), None) or (stems_list[0] if stems_list else None)
+                if target_stem is None:
+                    self._send_json({"detail": "Vokal kanalı bulunamadı."}, status=404)
+                    return
+                sr = int(target_stem.sr)
+                s_i = max(0, int(float(payload.get("start_sec", 0.0)) * sr))
+                e_i = min(target_stem.audio.shape[1], max(s_i + int(0.12 * sr), int(float(payload.get("end_sec", 0.5)) * sr)))
+                seg = target_stem.audio[:, s_i:e_i].copy()
+                peak = float(np.max(np.abs(seg))) + 1e-12
+                seg = seg * min(1.0, 0.85 / peak)
+                pcm = (np.clip(seg.T, -1.0, 1.0) * 32767.0).astype(np.int16)
+                buf = io.BytesIO()
+                with wave.open(buf, "wb") as wf:
+                    wf.setnchannels(2)
+                    wf.setsampwidth(2)
+                    wf.setframerate(sr)
+                    wf.writeframes(pcm.tobytes())
+                self._send_json({"wav_b64": base64.b64encode(buf.getvalue()).decode("ascii")})
+                return
+
+            if path == "/api/project/export_dsproj":
+                import io, zipfile
+                payload = json.loads(self._read_body().decode("utf-8"))
+                session_id = str(payload.get("session_id") or "")
+                project_meta = payload.get("project_meta") or {}
+                sess = _get_session(session_id)
+                stems_list = sess.get("stems") or []
+                buf = io.BytesIO()
+                with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+                    zf.writestr("project_meta.json", json.dumps(project_meta, ensure_ascii=False, indent=2))
+                    up_dir = os.path.join(str(sess["dir"]), "uploads")
+                    if os.path.isdir(up_dir):
+                        for fn in os.listdir(up_dir):
+                            fp = os.path.join(up_dir, fn)
+                            if os.path.isfile(fp):
+                                zf.write(fp, os.path.join("stems", fn))
+                    if sess.get("reference_path") and os.path.isfile(str(sess["reference_path"])):
+                        zf.write(str(sess["reference_path"]), os.path.join("reference", os.path.basename(str(sess["reference_path"]))))
+                data_bytes = buf.getvalue()
+                pname = str(project_meta.get("name") or "Distorted_Proje").strip().replace(" ", "_")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/octet-stream")
+                self.send_header("Content-Disposition", f'attachment; filename="{pname}.dsproj"')
+                self.send_header("Content-Length", str(len(data_bytes)))
+                self.end_headers()
+                self.wfile.write(data_bytes)
+                return
+
+            if path == "/api/project/import_dsproj":
+                import io, zipfile
+                ct = self.headers.get("Content-Type", "")
+                parsed = _parse_multipart(ct, self._read_body())
+                if not parsed["files"]:
+                    self._send_json({"detail": ".dsproj dosyası bulunamadı."}, status=400)
+                    return
+                session_id = uuid.uuid4().hex[:12]
+                sess = _get_session(session_id)
+                up_dir = os.path.join(str(sess["dir"]), "uploads")
+                ref_dir = os.path.join(str(sess["dir"]), "reference")
+                os.makedirs(up_dir, exist_ok=True)
+                os.makedirs(ref_dir, exist_ok=True)
+                project_meta = {}
+                loaded: List[AudioStem] = []
+                with zipfile.ZipFile(io.BytesIO(parsed["files"][0]["data"]), "r") as zf:
+                    if "project_meta.json" in zf.namelist():
+                        project_meta = json.loads(zf.read("project_meta.json").decode("utf-8"))
+                    for member in zf.namelist():
+                        if member.startswith("stems/") and not member.endswith("/"):
+                            fn = os.path.basename(member)
+                            dest = os.path.join(up_dir, fn)
+                            with open(dest, "wb") as out_f:
+                                out_f.write(zf.read(member))
+                            audio, sr, orig_sr, orig_bd = load_audio_64bit(dest)
+                            st = AudioStem(name=os.path.splitext(fn)[0], filename=fn, audio=audio, sr=sr)
+                            st.diagnostics.original_sr = orig_sr
+                            st.diagnostics.original_bit_depth = orig_bd
+                            loaded.append(st)
+                        elif member.startswith("reference/") and not member.endswith("/"):
+                            fn = os.path.basename(member)
+                            dest = os.path.join(ref_dir, fn)
+                            with open(dest, "wb") as out_f:
+                                out_f.write(zf.read(member))
+                            sess["reference_path"] = dest
+                prepared = prepare_stems(loaded)
+                req_roles = (project_meta.get("stem_roles") or {})
+                for _st_p in prepared:
+                    if _st_p.name in req_roles:
+                        _st_p.role = str(req_roles[_st_p.name])
+                analysis = analyze_musical_features(prepared)
+                refine_vocal_subroles(prepared)
+                promote_single_beat_stem(prepared)
+                vocal_info = analyze_vocal_presence(prepared)
+                sess["stems"] = prepared
+                sess["analysis"] = analysis
+                self._send_json({
+                    "session_id": session_id,
+                    "stem_count": len(prepared),
+                    "stems": [{"name": s.name, "role": s.role} for s in prepared],
+                    "bpm": analysis.bpm,
+                    "key": analysis.key,
+                    "vocal_info": vocal_info,
+                    "project_meta": project_meta,
+                })
                 return
 
             if path == "/api/append_stem":
@@ -1732,6 +3591,47 @@ class AutoMixHandler(BaseHTTPRequestHandler):
                 self._send_json(result)
                 return
 
+            if path == "/api/ai_mix_assistant":
+                payload = json.loads(self._read_body().decode("utf-8"))
+                stems_meta = list(payload.get("stems") or [])
+                genre = str(payload.get("genre") or "trap")
+                plan = generate_ai_mix_assistant_plan(stems_meta, genre=genre)
+                pushed_daw = 0
+                for mv in plan["stem_moves"]:
+                    for inst_id, inst in DAW_LIVE_INSTANCES.items():
+                        if str(inst.get("channel_name", "")).lower() == mv["name"].lower() or inst.get("plugin_mode") == "bus_hub":
+                            DAW_REMOTE_COMMANDS[inst_id] = {
+                                "gain_db": mv["gain_db"],
+                                "pan": mv["pan"],
+                                "width": mv["width"],
+                                "hpf_hz": mv["hpf_hz"],
+                            }
+                            pushed_daw += 1
+                plan["pushed_to_daw_count"] = pushed_daw
+                self._send_json(plan)
+                return
+
+            if path == "/api/daw/push_back_to_daw":
+                payload = json.loads(self._read_body().decode("utf-8"))
+                session_id = str(payload.get("session_id") or "")
+                sess = _get_session(session_id)
+                out_root = os.path.join(get_default_bridge_dir(APP_DATA_DIR), f"DistortedStudio_Processed_{time.strftime('%Y%m%d_%H%M%S')}")
+                os.makedirs(out_root, exist_ok=True)
+                copied = []
+                for key in ("last_master_path", "last_raw_path", "last_markers_path", "last_pdf_path"):
+                    fp = sess.get(key)
+                    if fp and os.path.exists(str(fp)):
+                        dst = os.path.join(out_root, os.path.basename(str(fp)))
+                        shutil.copy2(str(fp), dst)
+                        copied.append(os.path.basename(dst))
+                for st in (sess.get("stems") or []):
+                    fn = f"Stem_{st.name}_{st.role}.wav"
+                    save_wav(os.path.join(out_root, fn), st.audio, st.sr)
+                    copied.append(fn)
+                open_folder_in_os(out_root)
+                self._send_json({"status": "ok", "output_dir": out_root, "files": copied})
+                return
+
             if path == "/api/ai_revise":
                 payload = json.loads(self._read_body().decode("utf-8"))
                 msg = str(payload.get("message", ""))
@@ -1811,13 +3711,56 @@ class AutoMixHandler(BaseHTTPRequestHandler):
                 self._send_json({"status": "activated", "plan": plan, "auth": _get_auth_status(refresh=False)})
                 return
 
+            if path == "/api/colab/take":
+                import time as _tm
+                payload = json.loads(self._read_body().decode("utf-8"))
+                code = str(payload.get("code") or "").strip().upper()
+                if not code:
+                    self._send_json({"detail": "Oda kodu gerekli."}, status=400)
+                    return
+                room = COLAB_ROOMS.setdefault(code, {"code": code, "events": [], "members": [], "takes": []})
+                takes = room.setdefault("takes", [])
+                tid = f"take_{int(_tm.time()*1000)}"
+                take_obj = {
+                    "id": tid,
+                    "sender": str(payload.get("sender") or "Vokalist"),
+                    "filename": str(payload.get("filename") or f"Remote_Vocal_{tid}.wav"),
+                    "role": str(payload.get("role") or "vocal_lead"),
+                    "audio_b64": str(payload.get("audio_b64") or ""),
+                    "duration_sec": float(payload.get("duration_sec") or 0.0),
+                    "ts": _tm.time(),
+                }
+                takes.append(take_obj)
+                if len(takes) > 12:
+                    room["takes"] = takes[-12:]
+                room.setdefault("events", []).append({
+                    "senderId": str(payload.get("senderId") or "remote"),
+                    "sender": take_obj["sender"],
+                    "kind": "remote_take",
+                    "data": {"id": tid, "filename": take_obj["filename"], "role": take_obj["role"], "duration_sec": take_obj["duration_sec"]},
+                    "ts": _tm.time(),
+                })
+                self._send_json({"ok": True, "take_id": tid})
+                return
+
             if path == "/api/colab/room":
                 payload = json.loads(self._read_body().decode("utf-8"))
                 code = str(payload.get("code", "")).strip().upper()
                 if not code:
                     self._send_json({"detail": "Oda kodu gerekli."}, status=400)
                     return
-                room = COLAB_ROOMS.setdefault(code, {"code": code, "events": [], "members": []})
+                pin = str(payload.get("pin") or "").strip()
+                action = str(payload.get("action") or "").strip()
+                if code not in COLAB_ROOMS:
+                    room = COLAB_ROOMS.setdefault(code, {"code": code, "pin": pin, "events": [], "members": []})
+                else:
+                    room = COLAB_ROOMS[code]
+                    room_pin = str(room.get("pin") or "").strip()
+                    if action == "create" and pin:
+                        room["pin"] = pin
+                    elif room_pin and pin != room_pin:
+                        self._send_json({"detail": "Oda PIN kodu hatalı! Lütfen doğru PIN girin."}, status=403)
+                        return
                 ev = payload.get("event")
                 if isinstance(ev, dict):
                     ev["ts"] = time.time()
@@ -1826,7 +3769,8 @@ class AutoMixHandler(BaseHTTPRequestHandler):
                 member = str(payload.get("member") or "").strip()
                 if member and member not in room["members"]:
                     room["members"].append(member)
-                self._send_json(room)
+                _save_colab_rooms()
+                self._send_json({k: v for k, v in room.items() if k != "pin"})
                 return
 
             if path == "/api/dna/choose":
@@ -1873,7 +3817,7 @@ def main(host: str = "127.0.0.1", port: int = 8000) -> None:
     if server is None:
         server = ThreadingHTTPServer((host, 0), AutoMixHandler)
         port = int(server.server_address[1])
-    url = f"http://{host}:{port}"
+    url = f"http://localhost:{port}" if host in ("127.0.0.1", "0.0.0.0") else f"http://{host}:{port}"
     print("=" * 54)
     print("Distorted Studio (Pydroid 3 / Standart Sunucu)")
     print(f"Tarayicinizda su adresi acin: {url}")

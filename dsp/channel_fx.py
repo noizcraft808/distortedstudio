@@ -263,7 +263,7 @@ def process_channel_by_role(
         x = _peaking_eq(x, sr, 750.0 if role == "reese_bass" else 220.0, 1.2 + 1.5 * warmth, q=1.0)
         x, gr = _compress(x, sr, threshold_db=-17.0, ratio=3.5, attack_ms=10.0, release_ms=90.0)
         x = _soft_saturate(x, drive=1.2 + 0.6 * warmth, mix=0.35)
-    elif role in {"melody", "vocal_sample", "vocal_lead", "vocal_harmony"}:
+    elif role in {"melody", "vocal_sample", "vocal_lead", "vocal_double", "vocal_harmony", "vocal_adlib"}:
         x = _butter_filter(x, sr, 140.0, "highpass", order=2)
         x, cuts = _auto_de_resonance(x, sr, 250.0, 6000.0)
         x = _high_shelf(x, sr, 9000.0, (brightness - 0.5) * 3.0)
@@ -275,6 +275,10 @@ def process_channel_by_role(
         x = _high_shelf(x, sr, 7000.0, -1.8)
         x = _simple_plate_reverb(x, sr, bpm, wet=0.22, predelay_div=0.125)
         stem.decision_log.append("Pad/Atmosfer zinciri: 210Hz HPF, uzak derinlik LPF ve geniş ıslak kuyruk.")
+
+    elif role == "beat":
+        x = _butter_filter(x, sr, 26.0, "highpass", order=2)
+        stem.decision_log.append("Beat (2-Track): Orijinal miks korundu (sıfır delay/reverb, 26Hz sub temizliği + vokal cebi uyumu).")
 
     elif role == "fx":
         x = _butter_filter(x, sr, 50.0, "highpass", order=2)
@@ -357,6 +361,8 @@ def process_buses(
             drum_bus += st.audio
         elif st.role in bass_roles:
             bass_bus += st.audio
+        elif st.role == "beat":
+            continue
         else:
             music_bus += st.audio
 

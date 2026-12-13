@@ -237,3 +237,24 @@ from .security_shield import (
     unseal_session_vault,
     verify_signed_license_token,
 )
+
+from .daw_bridge import (
+    detect_running_daws,
+    scan_bridge_folder,
+    parse_reaper_rpp,
+    open_folder_in_os,
+    classify_stem_by_dsp,
+    get_default_bridge_dir,
+    parse_ableton_als,
+    parse_fl_studio_flp,
+    analyze_channel_baked_fx,
+)
+
+from .flagship_master_suite import (
+    CONSOLE_PROFILES,
+    apply_dynamic_resonance_suppressor,
+    apply_perceptual_tonal_balance,
+    apply_console_tape_character,
+    audit_streaming_platforms,
+    generate_ai_mix_assistant_plan,
+)

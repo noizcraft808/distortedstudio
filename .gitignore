@@ -1,0 +1,3 @@
+
+# Downloaded ONNX models (fetched at runtime installer)
+models/*.onnx
