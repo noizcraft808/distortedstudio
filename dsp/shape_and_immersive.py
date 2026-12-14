@@ -208,7 +208,7 @@ def apply_mono_safe_immersive(
         return np.zeros((2, 1024), dtype=np.float64), {"mono_gate_passed": True, "immersion_score": 0.0}, []
 
     sr = active[0].sr
-    n = active[0].audio.shape[1]
+    n = max(s.audio.shape[1] for s in active)
     t = np.arange(n, dtype=np.float64) / sr
     logs: List[str] = []
 
@@ -228,10 +228,10 @@ def apply_mono_safe_immersive(
             # 18. Constant-mono-sum hypnotic motion (0.08-0.22 Hz) on Side only (Mid untouched!)
             mod_hz = 0.08 + 0.04 * (idx % 4)
             mod = 1.0 + 0.25 * immersive_amount * np.sin(2.0 * np.pi * mod_hz * t)
-            side = side * mod
+            side = side * mod[:x.shape[1]]
             x = np.vstack([mid + side, mid - side])
 
-        out += x
+        out[:, :x.shape[1]] += x
 
     # 19. Tension-release across sections (pre-drop narrow, drop side burst)
     for sec in analysis.sections:

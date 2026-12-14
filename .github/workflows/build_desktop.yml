@@ -47,8 +47,10 @@ jobs:
             --collect-all imageio_ffmpeg `
             --collect-all webview `
             --add-data "templates;templates" `
+            --add-data "samples;samples" `
             --add-data "version.json;." `
             --add-data "auth_config.json;." `
+            --add-data "producer_dna.json;." `
             desktop_exe/desktop_app.py
       - name: Sign Windows Binary (Code Signing Certificate)
         env:
@@ -141,8 +143,10 @@ jobs:
             --collect-all imageio_ffmpeg \
             --collect-all webview \
             --add-data "templates:templates" \
+            --add-data "samples:samples" \
             --add-data "version.json:." \
             --add-data "auth_config.json:." \
+            --add-data "producer_dna.json:." \
             desktop_exe/desktop_app.py
       - name: Code Sign & Notarize macOS App
         env:

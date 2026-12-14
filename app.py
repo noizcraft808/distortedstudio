@@ -42,6 +42,9 @@ from dsp import (
     match_reference_track,
     prepare_stems,
     process_buses,
+    process_buses_and_aux,
+    stage_pre_master_headroom,
+    VOCAL_ROLES,
     process_channel_by_role,
     process_spatial_stage,
     psychoacoustic_analysis,
@@ -430,7 +433,7 @@ def run_automix(req: MixRequest):
     for st in work_stems:
         if st.name == hero_info.get("hero_stem"):
             continue  # Protect hero transient & tone
-        process_channel_by_role(st, bpm=analysis.bpm, macros=req.macros)
+        process_channel_by_role(st, bpm=analysis.bpm, macros=req.macros, genre=req.genre)
 
     kick = next((s for s in work_stems if s.role == "kick" and not s.diagnostics.is_empty), None)
     sub808 = next((s for s in work_stems if s.role == "808" and not s.diagnostics.is_empty), None)
@@ -460,10 +463,14 @@ def run_automix(req: MixRequest):
         work_stems, genre_width_mult=float(prof["width_mult"]), macro_width=float(req.macros.get("width", 0.5))
     )
     shape_profiles, shape_logs, shape_clarity = resolve_shape_collisions(work_stems)
-    buses, bus_logs = process_buses(work_stems, macros=req.macros)
+    buses, bus_logs, bus_telemetry = process_buses_and_aux(work_stems, bpm=analysis.bpm, genre=req.genre, macros=req.macros)
     imm_audio, imm_stats, imm_logs = apply_mono_safe_immersive(work_stems, analysis, immersive_amount=req.immersive_amount)
+    imm_audio = imm_audio + buses["aux_reverb"] + buses["aux_delay"]
     combined, light_logs = apply_section_lighting(imm_audio, sr, analysis)
     automated, auto_logs = apply_section_automation(combined, sr, analysis, vocal_mode=req.vocal_mode)
+    _has_voc = any(s.role in VOCAL_ROLES and not s.diagnostics.is_empty for s in work_stems)
+    automated, _pm_b, _pm_t, _pm_l = stage_pre_master_headroom(automated, has_vocals=_has_voc)
+    auto_logs.append(_pm_l)
 
     auto_ref = select_builtin_reference(work_stems, req.genre)
     ref_logs: List[str] = [f"Dahili referans profili seçildi: {auto_ref['label']}"]

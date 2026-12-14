@@ -1,8 +1,9 @@
 {
-  "engine_version": "9.1.0",
-  "ui_version": "9.1.0",
+  "engine_version": "9.3.3",
+  "ui_version": "9.3.3",
   "manifest_url": "https://raw.githubusercontent.com/noizcraft808/distortedstudio/main/version.json",
   "ui_url": "https://raw.githubusercontent.com/noizcraft808/distortedstudio/main/templates/index.html",
   "installer_url": "https://github.com/noizcraft808/distortedstudio/releases/latest/download/DistortedStudio_Setup.exe",
-  "release_notes": "v9.1.0: Ableton/Pro DAW Arayuzu, Minimalist Proje Baslatici, Canli WebRTC/P2P Studyo, 64-bit Float DSP"
+  "release_notes": "v9.3.3: Per-stem normalized real waveform peaks (silent regions flat), and full detailed stem role classification badges (KICK, SNARE, BELL, MELODI, 808, VOKAL, FX, etc.) in Channel Rack",
+  "version": "9.4.7"
 }

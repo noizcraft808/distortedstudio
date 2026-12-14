@@ -44,7 +44,7 @@ def compute_density_energy_map(
     sr = active[0].sr
     bar_sec = (60.0 / max(bpm, 60.0)) * 4.0
     bar_n = max(1024, int(bar_sec * sr))
-    total_n = active[0].audio.shape[1]
+    total_n = max(s.audio.shape[1] for s in active)
     n_bars = max(1, total_n // bar_n)
 
     bars: List[Dict[str, object]] = []
@@ -87,7 +87,10 @@ def find_frequency_and_shape_gaps(stems: List[AudioStem]) -> Dict[str, object]:
         return {"crowded": [], "empty": [], "shape_gap": "Üst-Orta Parlak & Hafif"}
 
     sr = active[0].sr
-    full = np.sum([s.audio for s in active], axis=0)
+    _max_len = max(s.audio.shape[1] for s in active)
+    full = np.zeros((2, _max_len), dtype=np.float64)
+    for _s in active:
+        full[:, :_s.audio.shape[1]] += _s.audio
     mono = 0.5 * (full[0] + full[1])
     f, pxx = signal.welch(mono[: min(len(mono), sr * 15)], fs=sr, nperseg=4096)
     bands = [("250-450 Hz (Çamur)", 250.0, 450.0), ("1-3 kHz (Vokal Cebi)", 1000.0, 3000.0), ("5-8 kHz (Parlaklık)", 5000.0, 8000.0), ("10-16 kHz (Hava)", 10000.0, 16000.0)]

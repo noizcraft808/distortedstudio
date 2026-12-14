@@ -6,7 +6,7 @@ Supports: Trap, Drill, Jersey Club, RnB, Boom Bap, Sexy Drill
 from .io_prep import AudioStem, load_audio_64bit, save_wav, prepare_stems
 from .musical_analysis import analyze_musical_features, auto_detect_genre, classify_stem_role, detect_808_pitch
 from .gain_staging import compute_k_weighted_lufs, gain_stage_stems
-from .channel_fx import process_channel_by_role, align_kick_808, process_buses
+from .channel_fx import process_channel_by_role, align_kick_808, process_buses, process_buses_and_aux, stage_pre_master_headroom, VOCAL_ROLES
 from .masking_spatial import compute_masking_matrix, apply_dynamic_demasking, process_spatial_stage
 from .automation_master_qc import (
     GENRE_PROFILES,
@@ -114,6 +114,9 @@ __all__ = [
     "process_channel_by_role",
     "align_kick_808",
     "process_buses",
+    "process_buses_and_aux",
+    "stage_pre_master_headroom",
+    "VOCAL_ROLES",
     "compute_masking_matrix",
     "apply_dynamic_demasking",
     "process_spatial_stage",

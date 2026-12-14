@@ -1216,7 +1216,11 @@ def vocal_air_pocket_carve(stems: List[object], sr: int) -> List[str]:
         return []
     nyq = 0.5 * sr
     sos = signal.butter(2, [np.clip(1800.0 / nyq, 0.01, 0.44), np.clip(3400.0 / nyq, 0.02, 0.47)], btype="band", output="sos")
-    hero_mix = np.mean([0.5 * (h.audio[0] + h.audio[1]) for h in heroes], axis=0)
+    _h_len = max(h.audio.shape[1] for h in heroes)
+    hero_mix = np.zeros(_h_len, dtype=np.float64)
+    for _h in heroes:
+        hero_mix[:_h.audio.shape[1]] += 0.5 * (_h.audio[0] + _h.audio[1])
+    hero_mix /= max(1, len(heroes))
     h_env = _env_follower_64(hero_mix[np.newaxis, :], sr, attack_ms=4.0, release_ms=65.0)[0]
     h_norm = np.clip(h_env / (np.percentile(h_env, 95) + 1e-6), 0.0, 1.0)
 

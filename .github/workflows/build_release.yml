@@ -21,16 +21,28 @@ jobs:
       - name: Install Python Dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt pyinstaller
+          pip install -r requirements.txt pyinstaller pywebview
       - name: Build Windows Executable
         shell: cmd
         run: |
           pyinstaller --noconfirm --onefile --windowed ^
             --name "DistortedStudio" ^
             --icon "desktop_exe/distorted_studio.ico" ^
+            --paths "." ^
+            --paths "mobile_pydroid" ^
+            --hidden-import mobile_pydroid.pydroid_app ^
+            --hidden-import pydroid_app ^
+            --collect-submodules dsp ^
+            --collect-all scipy ^
+            --collect-all certifi ^
+            --collect-all cryptography ^
+            --collect-all imageio_ffmpeg ^
+            --collect-all webview ^
             --add-data "templates;templates" ^
-            --add-data "dsp;dsp" ^
-            --add-data "mobile_pydroid;mobile_pydroid" ^
+            --add-data "samples;samples" ^
+            --add-data "version.json;." ^
+            --add-data "auth_config.json;." ^
+            --add-data "producer_dna.json;." ^
             desktop_exe/desktop_app.py
       - uses: actions/upload-artifact@v4
         with:
@@ -48,15 +60,27 @@ jobs:
       - name: Install Python Dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt pyinstaller
+          pip install -r requirements.txt pyinstaller pywebview
       - name: Build macOS App Bundle
         run: |
           pyinstaller --noconfirm --windowed \
             --name "DistortedStudio" \
             --icon "desktop_exe/distorted_studio_icon.png" \
+            --paths "." \
+            --paths "mobile_pydroid" \
+            --hidden-import mobile_pydroid.pydroid_app \
+            --hidden-import pydroid_app \
+            --collect-submodules dsp \
+            --collect-all scipy \
+            --collect-all certifi \
+            --collect-all cryptography \
+            --collect-all imageio_ffmpeg \
+            --collect-all webview \
             --add-data "templates:templates" \
-            --add-data "dsp:dsp" \
-            --add-data "mobile_pydroid:mobile_pydroid" \
+            --add-data "samples:samples" \
+            --add-data "version.json:." \
+            --add-data "auth_config.json:." \
+            --add-data "producer_dna.json:." \
             desktop_exe/desktop_app.py
           cd dist && zip -r DistortedStudio_macOS.zip DistortedStudio.app
       - uses: actions/upload-artifact@v4

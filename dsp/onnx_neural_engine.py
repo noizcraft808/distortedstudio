@@ -146,6 +146,20 @@ def start_curated_onnx_download(model_id: str, models_dir: Optional[str] = None)
     return get_download_progress()
 
 
+def delete_curated_onnx_model(model_id: str, models_dir: Optional[str] = None) -> Dict[str, Any]:
+    mdir = models_dir or MODELS_DIR
+    info = next((m for m in CURATED_ONNX_MODELS if m["id"] == model_id or m["filename"] == model_id), None)
+    fname = info["filename"] if info else os.path.basename(str(model_id or ""))
+    if not fname or not fname.lower().endswith(".onnx"):
+        return {"ok": False, "error": f"Geçersiz model ID: {model_id}"}
+    fpath = os.path.join(mdir, fname)
+    removed = False
+    if os.path.isfile(fpath):
+        os.remove(fpath)
+        removed = True
+    return {"ok": True, "removed": removed, "filename": fname}
+
+
 def get_neural_status(models_dir: Optional[str] = None) -> Dict[str, Any]:
     mdir = models_dir or MODELS_DIR
     os.makedirs(mdir, exist_ok=True)

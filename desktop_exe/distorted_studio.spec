@@ -5,6 +5,7 @@ ROOT = os.path.abspath(os.path.join(SPECPATH, ".."))
 
 datas = [
     (os.path.join(ROOT, "templates"), "templates"),
+    (os.path.join(ROOT, "samples"), "samples"),
     (os.path.join(ROOT, "dsp"), "dsp"),
     (os.path.join(ROOT, "mobile_pydroid"), "mobile_pydroid"),
     (os.path.join(ROOT, "version.json"), "."),
@@ -29,6 +30,7 @@ a = Analysis(
         "imageio_ffmpeg",
         "certifi",
         "cryptography",
+        "webview",
     ],
     hookspath=[],
     hooksconfig={},

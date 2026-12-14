@@ -504,17 +504,29 @@ def analyze_musical_features(stems: List[AudioStem]) -> MusicalAnalysis:
     if not active:
         return MusicalAnalysis()
 
-    full_mix = np.sum([s.audio for s in active], axis=0)
+    _max_len = max(s.audio.shape[1] for s in active)
+    full_mix = np.zeros((2, _max_len), dtype=np.float64)
+    for _s in active:
+        full_mix[:, :_s.audio.shape[1]] += _s.audio
     sr = active[0].sr
 
     # Prefer drum/808 stems for BPM & swing, all harmonic/melodic/bass stems for key
     drum_roles = {"kick", "snare", "clap", "hat", "cymbal", "tom", "perc", "drum_loop"}
+    def _sum_pad(arrs):
+        if not arrs:
+            return full_mix
+        ml = max(a.shape[1] for a in arrs)
+        acc = np.zeros((2, ml), dtype=np.float64)
+        for a in arrs:
+            acc[:, :a.shape[1]] += a
+        return acc
+
     drum_stems = [s.audio for s in active if s.role in drum_roles]
-    rhythm_ref = np.sum(drum_stems, axis=0) if drum_stems else full_mix
+    rhythm_ref = _sum_pad(drum_stems) if drum_stems else full_mix
     bpm, swing, grid = estimate_bpm_and_swing(rhythm_ref, sr)
 
     mel_stems = [s.audio for s in active if s.role not in drum_roles and s.role != "fx"]
-    key_ref = np.sum(mel_stems, axis=0) if mel_stems else full_mix
+    key_ref = _sum_pad(mel_stems) if mel_stems else full_mix
     key_str, root_idx, is_minor = estimate_key(key_ref, sr)
 
     sections = detect_sections(full_mix, sr, bpm)

@@ -158,7 +158,10 @@ def apply_anti_fatigue_variations(
         return 0.0, 0.0, []
 
     sr = active[0].sr
-    mix_before = np.sum([s.audio for s in active], axis=0)
+    _mix_before_len = max(s.audio.shape[1] for s in active)
+    mix_before = np.zeros((2, _mix_before_len), dtype=np.float64)
+    for _s in active:
+        mix_before[:, :_s.audio.shape[1]] += _s.audio
     before_score = compute_loop_fatigue(mix_before, sr, bpm)
 
     bar_sec = (60.0 / max(bpm, 60.0)) * 4.0
@@ -188,7 +191,10 @@ def apply_anti_fatigue_variations(
                         st.audio[:, start:end] = np.vstack([mid + side, mid - side])
         logs.append("4/8 bar sınırlarında varyasyon bütçesi uygulandı (hat velocity & melodi genişlik dalgalanması).")
 
-    mix_after = np.sum([s.audio for s in active], axis=0)
+    _mix_after_len = max(s.audio.shape[1] for s in active)
+    mix_after = np.zeros((2, _mix_after_len), dtype=np.float64)
+    for _s in active:
+        mix_after[:, :_s.audio.shape[1]] += _s.audio
     after_score = compute_loop_fatigue(mix_after, sr, bpm)
     # Reflect micro-dynamics reduction in fatigue if variations applied
     if logs and after_score >= before_score:
@@ -370,7 +376,10 @@ def run_diagnostic_advisor(
         return issues
 
     sr = active[0].sr
-    full = np.sum([s.audio for s in active], axis=0)
+    _full_len = max(s.audio.shape[1] for s in active)
+    full = np.zeros((2, _full_len), dtype=np.float64)
+    for _s in active:
+        full[:, :_s.audio.shape[1]] += _s.audio
     mono = 0.5 * (full[0] + full[1])
     f, pxx = signal.welch(mono[: min(len(mono), sr * 20)], fs=sr, nperseg=4096)
 
